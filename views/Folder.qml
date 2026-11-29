@@ -29,6 +29,8 @@ Item {
     property var space: ({ total: 0, free: 0 })
     property bool remote: false
     property int loadSerial: 0
+    // The parent a folder that went away gave way to: should it be gone too, the climb goes on from there.
+    property string climbTo: ""
     property string focusPath: ""
     // The entries to choose once the folder is read.
     property var choose: []
@@ -223,6 +225,14 @@ Item {
         if (serial !== root.loadSerial) return
         root.loading = false
         if (!r.ok) {
+            // A folder that went away (deleted, unmounted) under a refresh gives way to the nearest one still there.
+            const climbing = root.climbTo.length > 0 && root.climbTo === root.path
+            if ((keep || climbing) && r.error === "missing" && root.mode === "folder" && root.path !== "/") {
+                root.climbTo = Fmt.parent(root.path)
+                root.enter(root.climbTo)
+                return
+            }
+            root.climbTo = ""
             // An explicitly opened file is selected in its parent. A refresh never changes the destination.
             if (!keep && r.error === "notdir" && root.mode === "folder") {
                 root.choose = [root.path]
@@ -238,6 +248,7 @@ Item {
             return
         }
         root.error = ""
+        root.climbTo = ""
         if (r.path && root.mode === "folder") {
             const norm = root.normalize(r.path)
             if (root.path !== norm) root.path = norm

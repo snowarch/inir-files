@@ -82,15 +82,20 @@ MouseArea {
             root.pane.browser.actions.backgroundMenu(root.pane, p.x, p.y)
         }
     }
-    // List metadata shares the band with empty space. Open only if both clicks hit the same entry.
+    // List metadata shares the band with empty space: a row opens only if both clicks hit it; empty space goes up.
     onDoubleClicked: mouse => {
         const path = root.clickedPath
         root.clickedPath = ""
-        if (mouse.button === Qt.LeftButton && mouse.modifiers === Qt.NoModifier && path.length > 0) {
-            const at = root.content(mouse.x, mouse.y)
-            const i = root.rowAt(at.x, at.y)
-            if (root.pane.folder.all[i]?.path === path) {
-                root.pane.openItem(i, false)
+        if (mouse.button === Qt.LeftButton && mouse.modifiers === Qt.NoModifier) {
+            if (path.length > 0) {
+                const at = root.content(mouse.x, mouse.y)
+                const i = root.rowAt(at.x, at.y)
+                if (root.pane.folder.all[i]?.path === path) {
+                    root.pane.openItem(i, false)
+                    return
+                }
+            } else if (root.pane.folder.mode === "folder" && !root.drawing) {
+                root.pane.folder.goUp()
                 return
             }
         }
