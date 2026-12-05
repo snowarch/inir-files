@@ -9,7 +9,9 @@ Item {
     property string glyph: ""
     property string kind: "quiet"
     property bool compact: false
-    readonly property bool hovered: mouse.containsMouse
+    property bool dropdown: false
+    property bool pointerMoved: false
+    readonly property bool hovered: mouse.containsMouse && root.pointerMoved
     signal clicked()
 
     implicitHeight: root.compact ? Theme.dp(28) : Theme.dp(34)
@@ -30,7 +32,7 @@ Item {
         border.color: Theme.accent
     }
 
-    readonly property color base: root.kind === "solid" ? Theme.accent : root.kind === "danger" ? Theme.danger : root.kind === "quiet" ? Theme.fill : "transparent"
+    readonly property color base: root.kind === "solid" ? Theme.accent : root.kind === "danger" ? Theme.danger : root.kind === "selected" ? Theme.cardPress : root.kind === "quiet" ? Theme.fill : "transparent"
     readonly property color ink: root.kind === "solid" ? Theme.inkAccent : root.kind === "danger" ? "#ffffff" : Theme.ink
 
     Rectangle {
@@ -42,7 +44,7 @@ Item {
             radius: parent.radius
             color: root.kind === "solid" || root.kind === "danger" ? (Theme.light ? "#000000" : "#ffffff") : Theme.ink
             opacity: mouse.pressed ? 0.14 : root.hovered ? 0.07 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+            Behavior on opacity { NumberAnimation { duration: Theme.hoverMs } }
         }
         // The edge of light along the top of a solid pill.
         Rectangle {
@@ -68,8 +70,15 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             color: root.ink
-            strong: true
+            strong: root.kind === "solid" || root.kind === "danger"
             size: root.compact ? Theme.small : Theme.body
+        }
+        Glyph {
+            visible: root.dropdown
+            anchors.verticalCenter: parent.verticalCenter
+            name: "arrow_drop_down"
+            size: Theme.dp(16)
+            color: Theme.ink3
         }
     }
     MouseArea {
@@ -77,6 +86,8 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        onPositionChanged: root.pointerMoved = true
+        onExited: root.pointerMoved = false
         onClicked: root.clicked()
     }
 }

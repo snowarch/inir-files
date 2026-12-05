@@ -7,7 +7,7 @@ Item {
     required property var browser
     readonly property bool shown: Prefs.get("aside") === true && root.browser.asideRoom
     property real open: Prefs.recall("asideWidth", Theme.dp(300))
-    readonly property real maxWidth: Math.max(Theme.dp(220), Math.min(Theme.dp(560), root.browser.stage.width - (root.browser.railDocked ? root.browser.railWidth : 0) - Theme.dp(380)))
+    readonly property real maxWidth: Math.max(Theme.dp(220), Math.min(Theme.dp(560), root.browser.stage.width - (root.browser.railDocked ? root.browser.railWidth : 0) - Theme.dp(root.browser.searchingHere ? 620 : 380)))
     readonly property real effectiveWidth: Math.max(Theme.dp(220), Math.min(root.open, root.maxWidth))
     width: root.shown ? root.effectiveWidth : 0
     clip: true

@@ -13,9 +13,11 @@ Item {
     property real glyphSize: Theme.dp(19)
     property color tint: root.on ? Theme.accentInk : Theme.ink2
     property bool round: false
+    property bool keyboard: false
+    property bool pointerMoved: false
     // More behind the button (the places back, say): a right click or a long press asks for it.
     property bool menu: false
-    readonly property bool hovered: mouse.containsMouse
+    readonly property bool hovered: mouse.containsMouse && root.pointerMoved
     signal clicked(var mouse)
     signal pressAndHold()
     signal menuRequested()
@@ -23,12 +25,15 @@ Item {
     implicitWidth: root.size
     implicitHeight: root.size
     opacity: root.enabled ? 1 : 0.38
-    activeFocusOnTab: false
+    activeFocusOnTab: root.keyboard && root.visible && root.enabled
+    Keys.onReturnPressed: root.clicked(null)
+    Keys.onEnterPressed: root.clicked(null)
+    Keys.onSpacePressed: root.clicked(null)
 
     Hover {
         anchors.fill: parent
         radius: root.round ? width / 2 : Theme.radius
-        hovered: root.hovered
+        hovered: root.hovered || root.keyboard && root.activeFocus
         pressed: mouse.pressed
         on: root.on
     }
@@ -45,6 +50,8 @@ Item {
         hoverEnabled: true
         acceptedButtons: root.menu ? Qt.LeftButton | Qt.MiddleButton | Qt.RightButton : Qt.LeftButton | Qt.MiddleButton
         cursorShape: Qt.PointingHandCursor
+        onPositionChanged: root.pointerMoved = true
+        onExited: root.pointerMoved = false
         onPressed: { root.spent = true; root.QsWindow.window?.tips?.hide(root) }
         onClicked: m => { if (m.button === Qt.RightButton) root.menuRequested(); else root.clicked(m) }
         onPressAndHold: { if (root.menu) root.menuRequested(); root.pressAndHold() }

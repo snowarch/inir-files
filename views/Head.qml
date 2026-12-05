@@ -24,7 +24,7 @@ Item {
         const next = order[((index < 0 ? 0 : index) + step + order.length) % order.length]
         root.browser.actions.setView(next)
     }
-    implicitHeight: Theme.dp(58)
+    implicitHeight: Theme.dp(56)
 
     function startSearch(text: string): void {
         root.searchOpen = true
@@ -38,8 +38,39 @@ Item {
     }
     function focusSearch(): void {
         root.searchOpen = true
+        if (root.folder) root.folder.beginSearch()
         search.focusAll()
         Qt.callLater(() => { if (root && root.searchOpen && !search.input.activeFocus) search.focusAll() })
+    }
+    function escapeSearch(): void {
+        if (search.text.length > 0) {
+            search.text = ""
+            root.folder?.search("", true)
+            search.focusAll()
+        } else root.clearSearch()
+    }
+    function appendQuery(value: string): void {
+        search.text += value
+        root.folder?.search(search.text, false)
+        search.input.forceActiveFocus()
+        search.input.cursorPosition = search.text.length
+    }
+    function resultAction(action: string): void {
+        const f = root.folder
+        if (!f || f.mode !== "search" || !f.query) return
+        f.search(search.text, true)
+        if (f.model.count === 0) { f.selectSearchFirst = f.searching; return }
+        const i = Math.max(0, f.current)
+        f.only(i)
+        const entry = f.all[i]
+        if (!entry) return
+        if (action === "location") {
+            f.focusPath = entry.path
+            f.go(Fmt.parent(entry.path))
+            root.pane.forceActiveFocus()
+        } else if (action === "tab") {
+            root.browser.newTab(entry.dir ? entry.path : Fmt.parent(entry.path), entry.dir ? [] : [entry.path])
+        } else root.pane.openItem(i, false)
     }
     function clearSearch(): void {
         search.text = ""
@@ -60,20 +91,20 @@ Item {
     }
     function backspaceSearch(): void {
         search.text = search.text.slice(0, -1)
-        if (search.text.length === 0) root.clearSearch()
-        else if (root.folder) root.folder.search(search.text, false)
+        if (root.folder) root.folder.search(search.text, false)
+        search.input.forceActiveFocus()
     }
     function editPath(): void { if (root.searchOpen) root.clearSearch(); path.edit() }
 
     Connections {
         target: root.folder
         function onModeChanged() {
-            if (root.folder.mode !== "search" && search.text.trim().length > 0) { search.text = ""; root.searchOpen = false }
+            if (root.folder.mode !== "search" && root.searchOpen) { search.text = ""; root.searchOpen = false }
         }
     }
     onPaneChanged: {
         search.text = root.folder && root.folder.mode === "search" ? root.folder.query : ""
-        root.searchOpen = search.text.length > 0
+        root.searchOpen = root.folder?.mode === "search"
     }
 
     DragHandler {
@@ -88,7 +119,7 @@ Item {
 
     Row {
         id: nav
-        x: Theme.dp(10)
+        x: Theme.dp(12)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.dp(2)
         Act {
@@ -136,7 +167,7 @@ Item {
         anchors.left: nav.right
         anchors.leftMargin: Theme.dp(8)
         anchors.right: tools.left
-        anchors.rightMargin: Theme.dp(10)
+        anchors.rightMargin: Theme.dp(12)
         anchors.verticalCenter: parent.verticalCenter
         height: Theme.dp(36)
     }
@@ -152,22 +183,28 @@ Item {
         glyph: "search"
         placeholder: root.folder && root.folder.content ? I18n.tr("Text inside files") : I18n.tr("Search names")
         onEdited: if (root.folder) root.folder.search(search.text, false)
-        function chooseResult(): void {
-            if (!root.folder || search.text.trim().length === 0) return
-            root.folder.search(search.text, true)
-            root.pane.forceActiveFocus()
-            if (root.folder.model.count > 0) root.folder.only(0)
-            else root.folder.selectSearchFirst = root.folder.searching
+        keyHandler: (key, modifiers) => {
+            const f = root.folder
+            if (!f) return false
+            if (key === Qt.Key_Escape) { root.escapeSearch(); return true }
+            if (key === Qt.Key_Down || key === Qt.Key_Up) {
+                f.moveTo(f.current < 0 ? 0 : f.current + (key === Qt.Key_Down ? 1 : -1), false, false)
+                return true
+            }
+            if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+                root.resultAction(modifiers & Qt.AltModifier ? "location" : modifiers & Qt.ControlModifier ? "tab" : "open")
+                return true
+            }
+            return false
         }
-        onAccepted: search.chooseResult()
-        onEscaped: root.clearSearch()
-        Keys.onDownPressed: search.chooseResult()
+        onAccepted: root.resultAction("open")
+        onEscaped: root.escapeSearch()
     }
 
     Row {
         id: tools
         anchors.right: parent.right
-        anchors.rightMargin: Theme.dp(10)
+        anchors.rightMargin: Theme.dp(12)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.dp(4)
 

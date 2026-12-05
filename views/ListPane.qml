@@ -12,14 +12,14 @@ Item {
     readonly property bool sideways: list.contentWidth > list.width + 1
     readonly property var folder: root.pane.folder
     readonly property int zoom: Math.max(0, Math.min(2, root.pane.listZoom))
-    readonly property real rowHeight: Theme.dp(root.folder.mode === "search" ? [44, 50, 58][root.zoom] : [28, 34, 46][root.zoom])
-    readonly property real iconSize: Theme.dp([16, 22, 32][root.zoom])
+    readonly property real rowHeight: Theme.dp(root.folder.mode === "search" ? (root.folder.content ? [68, 76, 84] : [48, 56, 64])[root.zoom] : [28, 34, 46][root.zoom])
+    readonly property real iconSize: Theme.dp((root.folder.mode === "search" ? [24, 28, 36] : [16, 22, 32])[root.zoom])
 
     readonly property var keys: {
         const f = root.folder
         if (f.mode === "trash") return ["name", "origin", "deleted", "size"]
         if (f.mode === "recent") return ["name", "where", "mtime", "size"]
-        if (f.mode === "search") return f.content ? ["name", "snippet", "mtime"] : ["name", "mtime", "size"]
+        if (f.mode === "search") return ["name", "mtime", "size"]
         return ["name", "mtime", "size", "kind"]
     }
     readonly property var titles: ({ name: I18n.tr("Name"), size: I18n.tr("Size"), mtime: I18n.tr("Modified"), kind: I18n.tr("Kind"),
@@ -31,14 +31,19 @@ Item {
     // A narrow pane lets go of the last columns first, as responsive tables do, before the name falls under its least
     // width: the keys come in order of worth, and one column always stays beside the name.
     readonly property var columns: {
+        if (root.folder.mode === "search") {
+            const total = Math.max(Theme.dp(360), list.width - Theme.dp(16))
+            const modified = Math.min(Theme.dp(168), Math.max(Theme.dp(104), total * 0.28))
+            const size = Math.min(Theme.dp(112), Math.max(Theme.dp(64), total * 0.17))
+            return [{ key: "name", width: total - modified - size }, { key: "mtime", width: modified }, { key: "size", width: size }]
+        }
         const rest = root.keys.slice(1).map(k => ({ key: k, width: root.widthOf(k) }))
         const least = Theme.dp(220)
         const room = () => list.width - rest.reduce((a, c) => a + c.width, 0) - Theme.dp(12)
         while (rest.length > 1 && room() < least) rest.pop()
-        if (root.folder.mode === "search" && rest.length === 1) rest[0].width = Math.min(rest[0].width, Math.max(Theme.dp(100), list.width * 0.42))
-        return [{ key: "name", width: Math.max(root.folder.mode === "search" ? Theme.dp(150) : least, room()) }].concat(rest)
+        return [{ key: "name", width: Math.max(least, room()) }].concat(rest)
     }
-    readonly property real contentWidth: root.columns.reduce((a, c) => a + c.width, 0) + Theme.dp(12)
+    readonly property real contentWidth: root.columns.reduce((a, c) => a + c.width, 0) + Theme.dp(root.folder.mode === "search" ? 16 : 12)
 
     function reveal(i: int): void { if (i >= 0) list.positionViewAtIndex(i, ListView.Contain) }
     function step(from: int, key: int): int {
@@ -171,7 +176,7 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.AutoFlickDirection
             contentWidth: root.contentWidth
-            cacheBuffer: Math.max(0, root.rowHeight * 12)
+            cacheBuffer: Math.max(0, root.rowHeight * (root.folder.mode === "search" ? 4 : 12))
             reuseItems: true
             model: root.folder.model
             currentIndex: -1

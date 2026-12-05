@@ -6,6 +6,7 @@ import qs.services
 Item {
     id: root
     visible: false
+    property var browser: null
 
     property string path: Core.home
     property string mode: "folder"          // folder, trash, recent, search, start
@@ -60,8 +61,16 @@ Item {
     property string query: ""
     property string searchRoot: ""
     property string searchOrigin: ""
-    property bool recursive: true
+    property string scope: "recursive"
+    readonly property bool recursive: root.scope !== "folder"
+    property bool includeHeavy: false
     property bool content: false
+    property int sizeFilter: 0
+    readonly property var sizeLimits: [[0,0],[0,1000000],[1000000,100000000],[100000000,1000000000],[1000000000,0]]
+    property var pendingHits: []
+    property var pendingRemoved: []
+    property var pendingDone: null
+    property bool searchTransition: false
     property string searchSortKey: "relevance"
     property bool searchDesc: false
     property bool searchLimited: false
@@ -78,7 +87,7 @@ Item {
     property string kindFilter: ""
     // 0: any date, -1: since local midnight, >0: rolling days.
     property int dateFilter: 0
-    readonly property bool hasSearchFilters: root.kindFilter.length > 0 || root.dateFilter !== 0
+    readonly property bool hasSearchFilters: root.kindFilter.length > 0 || root.dateFilter !== 0 || root.sizeFilter !== 0
 
     // The core reports changes in the place on screen.
     readonly property string watched: root.mode === "folder" ? root.path : root.mode === "trash" ? (Core.places.trashDir ?? "") : ""
@@ -145,7 +154,11 @@ Item {
         const serial = ++root.loadSerial
         Core.call("cancel", { token: "counts:" + root.paneId })
         root.loadedPlace = ""
-        if (root.mode === "search") root.stopSearch(false)
+        if (root.mode === "search") {
+            root.searchTransition = true
+            root.stopSearch(false)
+            Qt.callLater(() => { if (root) root.searchTransition = false })
+        }
         if (norm === "trash:" || norm === "recent:" || norm === "start:") {
             root.mode = norm.slice(0, -1)
         } else {
@@ -381,33 +394,16 @@ Item {
         }
         function onSearchBatch(b) {
             if (root.mode !== "search" || !root.token || b.token !== root.token) return
-            const list = root.rows(b.entries)
-            if (list.length > 0) {
-                root.found = root.found.concat(list)
-                const counts = Object.assign({}, root.kindCounts)
-                for (const e of list) { const g = root.groupOf(e); counts[g] = (counts[g] ?? 0) + 1 }
-                root.kindCounts = counts
-                const shown = list.filter(root.fits)
-                if (shown.length > 0) {
-                    const start = root.all.length
-                    root.all = root.all.concat(shown)
-                    root.appendRows(shown, 0)
-                    for (let k = 0; k < shown.length; k++) root.at[shown[k].path] = start + k
-                }
+            if (b.removed?.length) {
+                const dead = Object.create(null)
+                for (const path of b.removed) dead[path] = true
+                root.pendingHits = root.pendingHits.filter(e => !dead[e.path])
+                root.pendingRemoved = root.pendingRemoved.concat(b.removed)
             }
-            root.scanned = b.scanned ?? root.scanned
-            if (b.done) {
-                root.searching = false
-                root.searchLimited = b.limited === true
-                root.searchSkipped = b.skipped ?? 0
-                root.searchError = b.error ?? ""
-                root.token = ""
-                root.sortSearch()
-            }
-            if (root.selectSearchFirst && root.all.length > 0) {
-                root.selectSearchFirst = false
-                root.only(0)
-            }
+            if (b.entries?.length) root.pendingHits = root.pendingHits.concat(b.entries)
+            root.scanned = Math.max(root.scanned, b.scanned ?? 0)
+            if (b.done) root.pendingDone = b
+            if (!searchDrain.running) searchDrain.start()
         }
         function onReadyChanged() {
             if (!Core.ready && root.mode === "search" && root.searching) {
@@ -473,32 +469,131 @@ Item {
     onPortalFilterChanged: { if (root.mode === "search") root.applySearchFilter(); else root.refreshFilter() }
 
     // ---- search below the folder on screen
-    Timer { id: searchDelay; interval: 220; onTriggered: root.launchSearch() }
-    function search(text: string, immediate: var): void {
-        const q = text.trim()
-        if (q.length === 0) {
-            if (root.mode === "search") root.stopSearch(true)
-            return
+    Timer { id: searchDelay; interval: 75; onTriggered: root.launchSearch() }
+    Timer { id: searchDrain; interval: 16; repeat: true; onTriggered: root.drainSearch() }
+    function drainSearch(): void {
+        if (root.mode !== "search") { searchDrain.stop(); return }
+        if (root.pendingRemoved.length > 0) {
+            const removed = root.pendingRemoved.slice(0, 64)
+            root.pendingRemoved = root.pendingRemoved.slice(removed.length)
+            root.removeSearchHits(removed)
+            if (root.pendingRemoved.length > 0) return
         }
-        if (root.mode === "search" && root.query === q) {
+        const list = root.rows(root.pendingHits.slice(0, 64))
+        root.pendingHits = root.pendingHits.slice(list.length)
+        if (list.length > 0) {
+            root.found = root.found.concat(list)
+            const counts = Object.assign({}, root.kindCounts)
+            for (const e of list) { const g = root.groupOf(e); counts[g] = (counts[g] ?? 0) + 1 }
+            root.kindCounts = counts
+            const shown = list.filter(root.fits)
+            if (shown.length > 0) {
+                const start = root.all.length
+                root.all = root.all.concat(shown)
+                root.appendRows(shown, 0)
+                for (let k = 0; k < shown.length; k++) root.at[shown[k].path] = start + k
+            }
+            if (root.selectSearchFirst && root.all.length > 0) {
+                root.selectSearchFirst = false
+                root.only(0)
+            }
+        }
+        if (root.pendingHits.length > 0) return
+        searchDrain.stop()
+        if (root.pendingDone) {
+            const b = root.pendingDone
+            root.pendingDone = null
+            root.searching = false
+            root.searchLimited = b.limited === true
+            root.searchSkipped = b.skipped ?? 0
+            root.searchError = b.error ?? ""
+            root.token = ""
+            root.sortSearch()
+        }
+    }
+    function removeSearchHits(paths: var): void {
+        const dead = Object.create(null)
+        for (const p of paths) dead[p] = true
+        const currentPath = root.all[root.current]?.path ?? ""
+        const anchorPath = root.all[root.anchor]?.path ?? ""
+        const indices = paths.map(p => root.indexOf(p)).filter(i => i >= 0).sort((a,b) => b-a)
+        const next = root.all.slice()
+        for (const i of indices) {
+            entries.remove(i)
+            next.splice(i, 1)
+        }
+        const counts = Object.assign({}, root.kindCounts)
+        root.found = root.found.filter(e => {
+            if (!dead[e.path]) return true
+            const g = root.groupOf(e)
+            counts[g] = Math.max(0, (counts[g] ?? 0) - 1)
+            if (root.selected[e.path]) { delete root.selected[e.path]; root.selCount-- }
+            return false
+        })
+        root.kindCounts = counts
+        root.all = next
+        root.reindex()
+        root.current = root.indexOf(currentPath)
+        root.anchor = root.indexOf(anchorPath)
+        root.selRev++
+    }
+    function beginSearch(): void {
+        if (root.mode === "search") return
+        reloadDelay.stop()
+        ++root.loadSerial
+        Core.call("cancel", { token: "counts:" + root.paneId })
+        root.searchOrigin = root.place
+        root.scope = root.browser?.searchScope ?? "recursive"
+        root.includeHeavy = root.browser?.searchHeavy ?? false
+        root.searchSortKey = root.browser?.searchOrder ?? "relevance"
+        root.searchDesc = root.browser?.searchReverse ?? false
+        root.query = ""
+        root.clearSel()
+        root.current = -1
+        root.anchor = -1
+        root.searchTransition = true
+        root.clearListing()
+        root.mode = "search"
+        root.updateSearchRoot()
+        root.loading = false
+        root.error = ""
+        root.loadedPlace = root.place
+        Qt.callLater(() => { if (root) root.searchTransition = false })
+    }
+    function updateSearchRoot(): void {
+        root.searchRoot = root.scope === "indexed" ? "/" : root.scope === "home" ? Core.home : root.searchOrigin.endsWith(":") ? Core.home : root.searchOrigin
+        root.syncPlace()
+    }
+    function setScope(value: string): void {
+        if (root.scope === value) return
+        root.scope = value
+        if (root.browser) root.browser.searchScope = value
+        root.updateSearchRoot()
+        root.runSearch()
+    }
+    function setHeavy(value: bool): void {
+        root.includeHeavy = value
+        if (root.browser) root.browser.searchHeavy = value
+        root.runSearch()
+    }
+    function search(text: string, immediate: var): void {
+        root.beginSearch()
+        const q = text.trim()
+        if (root.query === q) {
             if (immediate === true && searchDelay.running) root.launchSearch()
             return
-        }
-        if (root.mode !== "search") {
-            reloadDelay.stop()
-            Core.call("cancel", { token: "counts:" + root.paneId })
-            root.searchOrigin = root.place
-            root.searchRoot = root.mode === "folder" ? root.path : Core.home
-            root.searchSortKey = "relevance"
-            root.searchDesc = false
-            root.mode = "search"
-            root.syncPlace()
         }
         root.query = q
         root.runSearch(immediate === false)
     }
     function cancelSearch(): void {
         searchDelay.stop()
+        searchDrain.stop()
+        sortDrain.stop()
+        root.sortTarget = []
+        root.pendingHits = []
+        root.pendingRemoved = []
+        root.pendingDone = null
         if (root.token.length > 0) Core.call("cancel", { token: root.token })
         root.token = ""
         root.searching = false
@@ -512,7 +607,10 @@ Item {
     function runSearch(defer: var): void {
         ++root.loadSerial
         root.cancelSearch()
-        root.token = "search-" + Math.random().toString(36).slice(2)
+        if (entries.count > 0) {
+            root.searchTransition = true
+            Qt.callLater(() => { if (root) root.searchTransition = false })
+        }
         root.clearSel()
         root.current = -1
         root.anchor = -1
@@ -525,11 +623,13 @@ Item {
         root.searchSkipped = 0
         root.searchStopped = false
         root.searchError = ""
-        root.searching = true
+        root.searching = root.query.length > 0
         root.loading = false
         root.error = ""
         root.reset()
         root.applied()
+        if (!root.searching) return
+        root.token = "search-" + Math.random().toString(36).slice(2)
         if (defer === true) searchDelay.restart()
         else root.launchSearch()
     }
@@ -540,7 +640,8 @@ Item {
         const now = new Date()
         const after = root.dateFilter === 0 ? 0 : root.dateFilter < 0 ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() : now.getTime() - root.dateFilter * 86400000
         Core.call("search", { token: token, root: root.searchRoot, query: root.query, hidden: root.showHidden,
-            content: root.content, recursive: root.recursive, kind: root.kindFilter, modifiedAfter: after }, r => {
+            content: root.content, recursive: root.recursive, indexed: root.scope === "indexed", includeHeavy: root.includeHeavy, kind: root.kindFilter, modifiedAfter: after,
+            minSize: root.sizeLimits[root.sizeFilter][0], maxSize: root.sizeLimits[root.sizeFilter][1] }, r => {
             if (!root || root.token !== token || r.ok) return
             root.cancelSearch()
             root.searchError = r.error
@@ -556,18 +657,20 @@ Item {
         root.kindCounts = ({})
         root.kindFilter = ""
         root.dateFilter = 0
+        root.sizeFilter = 0
+        root.query = ""
+        Qt.callLater(gc)
     }
     onContentChanged: if (root.mode === "search") root.runSearch()
-    onRecursiveChanged: if (root.mode === "search") root.runSearch()
 
     // Search sorting is per pane and does not modify folder preferences.
     // Keep streaming rows stable while crawling; finalize a globally ordered list once.
     function sortSearch(): void {
-        if (root.mode !== "search") return
+        if (root.mode !== "search" || root.searching) return
         const key = root.searchSortKey
         const sign = root.searchDesc ? -1 : 1
-        const currentPath = root.all[root.current]?.path ?? ""
-        const anchorPath = root.all[root.anchor]?.path ?? ""
+        sortDrain.stop()
+        root.sortTarget = []
         const keys = Object.create(null)
         const parts = s => keys[s] ?? (keys[s] = root.foldStr(s).match(/\d+|[^\d]+/g) ?? [])
         const collate = (a, b) => {
@@ -602,18 +705,43 @@ Item {
         root.found = sorted
         const next = sorted.filter(root.fits)
         if (next.length === root.all.length && next.every((e, i) => e.path === root.all[i].path)) return
+        root.sortTarget = next
+        root.sortCursor = 0
+        sortDrain.start()
+    }
+    property var sortTarget: []
+    property int sortCursor: 0
+    Timer { id: sortDrain; interval: 16; repeat: true; onTriggered: root.sortStep() }
+    function sortStep(): void {
+        if (root.mode !== "search" || root.sortTarget.length !== root.all.length) { sortDrain.stop(); root.sortTarget = []; return }
+        const currentPath = root.all[root.current]?.path ?? ""
+        const anchorPath = root.all[root.anchor]?.path ?? ""
+        const next = root.all.slice()
+        const until = Math.min(root.sortCursor + 64, next.length)
+        for (let i = root.sortCursor; i < until; i++) {
+            if (next[i].path === root.sortTarget[i].path) continue
+            const at = next.findIndex((e, j) => j >= i && e.path === root.sortTarget[i].path)
+            if (at < 0) continue
+            entries.move(at, i, 1)
+            next.splice(i, 0, next.splice(at, 1)[0])
+        }
         root.all = next
-        entries.clear()
-        root.appendRows(next, 0)
         root.reindex()
         root.current = root.indexOf(currentPath)
         root.anchor = root.indexOf(anchorPath)
         root.selRev++
-        if (root.current >= 0) root.revealed(root.current)
+        root.sortCursor = until
+        if (until >= next.length) {
+            sortDrain.stop()
+            root.sortTarget = []
+            if (root.current >= 0) root.revealed(root.current)
+            Qt.callLater(gc)
+        }
     }
     function setSearchSort(key: string, desc: bool): void {
         root.searchSortKey = key
         root.searchDesc = desc
+        if (root.browser) { root.browser.searchOrder = key; root.browser.searchReverse = desc }
         root.sortSearch()
     }
 
@@ -632,11 +760,20 @@ Item {
     }
     function filterKind(kind: string): void { root.setSearchFilters(kind, root.dateFilter) }
     function filterDate(days: int): void { root.setSearchFilters(root.kindFilter, days) }
-    function clearSearchFilters(): void { root.setSearchFilters("", 0) }
+    function filterSize(value: int): void { if (root.sizeFilter !== value) { root.sizeFilter = value; root.runSearch() } }
+    function clearSearchFilters(): void {
+        if (!root.hasSearchFilters) return
+        root.kindFilter = ""
+        root.dateFilter = 0
+        root.sizeFilter = 0
+        root.runSearch()
+    }
     function applySearchFilter(): void {
         root.clearSel()
         root.current = -1
         root.anchor = -1
+        sortDrain.stop()
+        root.sortTarget = []
         const next = root.found.filter(root.fits)
         root.all = next
         entries.clear()

@@ -12,6 +12,7 @@ Inset {
     signal accepted()
     signal escaped()
     signal edited()
+    property var keyHandler: null
 
     implicitHeight: Theme.dp(34)
     implicitWidth: Theme.dp(220)
@@ -50,7 +51,10 @@ Inset {
         activeFocusOnTab: true
         onAccepted: root.accepted()
         onTextEdited: root.edited()
-        Keys.onEscapePressed: event => { root.escaped(); event.accepted = true }
+        Keys.onPressed: event => {
+            if (root.keyHandler && root.keyHandler(event.key, event.modifiers)) event.accepted = true
+            else if (event.key === Qt.Key_Escape) { root.escaped(); event.accepted = true }
+        }
         Txt {
             anchors.fill: parent
             visible: input.text.length === 0

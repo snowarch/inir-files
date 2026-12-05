@@ -43,7 +43,14 @@ FloatingWindow {
 
     readonly property Item stage: stageItem
     readonly property bool windowActive: stageItem.Window.active
-    onWindowActiveChanged: if (root.windowActive) Core.focusBrowser(root)
+    onWindowActiveChanged: {
+        if (root.windowActive) Core.focusBrowser(root)
+        else if (root.activePane?.folder.searching) root.activePane.folder.pauseSearch()
+    }
+    property string searchScope: "recursive"
+    property string searchOrder: "relevance"
+    property bool searchReverse: false
+    property bool searchHeavy: false
     property var tabs: []
     property int tabIndex: 0
     // The places of the tabs closed last, for Ctrl+Shift+T.
@@ -60,11 +67,12 @@ FloatingWindow {
     readonly property bool busy: sheets.children.length > 0 || menuHost.visible || look.shown || paletteItem.shown
     readonly property bool keysFree: !root.busy && root.renaming.length === 0
     // A narrow window lays the places over the panes on demand, and keeps the preview for a window with room for it.
-    readonly property bool narrow: stageItem.width < Theme.dp(740)
+    readonly property bool searchingHere: root.activePane?.folder.mode === "search"
+    readonly property bool narrow: stageItem.width < Theme.dp(root.searchingHere ? 920 : 740)
     readonly property bool railDocked: !root.narrow && Prefs.get("rail") === true
     property bool railOpen: false
     property real railWidth: Math.max(Theme.dp(170), Math.min(Theme.dp(340), Number(Prefs.recall("railWidth", Theme.dp(228))) || Theme.dp(228)))
-    readonly property bool asideRoom: stageItem.width - (root.railDocked ? root.railWidth : 0) - Theme.dp(240) >= Theme.dp(420)
+    readonly property bool asideRoom: stageItem.width - (root.railDocked ? root.railWidth : 0) - Theme.dp(root.searchingHere ? 300 : 240) >= Theme.dp(root.searchingHere ? 620 : 420)
     onNarrowChanged: root.railOpen = false
     function toggleRail(): void {
         if (root.narrow) root.railOpen = !root.railOpen
@@ -639,7 +647,11 @@ FloatingWindow {
     Key { sequence: "F4"; always: true; onActivated: { const d = root.actions.here(root.pane); if (d.length > 0) root.actions.terminal(d) } }
     Key { sequence: "F5"; always: true; onActivated: root.pane.folder.reload() }
     Key { sequence: "Ctrl+R"; always: true; onActivated: root.pane.folder.reload() }
-    Key { sequence: "Alt+Return"; onActivated: root.actions.properties(root.pane) }
+    Key { sequence: "Alt+Return"; onActivated: {
+        if (root.head.searchOpen) root.head.resultAction("location")
+        else root.actions.properties(root.pane)
+    } }
+    Key { sequence: "Ctrl+Return"; enabled: !root.busy && root.head.searchOpen; onActivated: root.head.resultAction("tab") }
     Key { sequence: "Ctrl+="; always: true; onActivated: root.actions.zoom(1) }
     Key { sequence: "Ctrl++"; always: true; onActivated: root.actions.zoom(1) }
     Key { sequence: "Ctrl+-"; always: true; onActivated: root.actions.zoom(-1) }

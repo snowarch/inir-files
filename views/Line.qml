@@ -31,13 +31,16 @@ Item {
     readonly property bool renaming: root.pane.browser.renaming === root.path
     readonly property bool cut: { void root.pane.browser.actions.clipRev; return root.pane.browser.actions.isCut(root.path) }
     readonly property real nameWidth: root.columns.length > 0 ? root.columns[0].width : root.width
-    readonly property bool hovered: hit.containsMouse
+    property bool pointerMoved: false
+    readonly property bool hovered: hit.containsMouse && root.pointerMoved
+    onPathChanged: root.pointerMoved = false
     readonly property bool searchResult: root.folder.mode === "search"
     readonly property bool joinUp: { void root.folder.selRev; const e = root.folder.all[root.index - 1]; return root.chosen && !!e && root.folder.isSel(e.path) }
     readonly property bool joinDown: { void root.folder.selRev; const e = root.folder.all[root.index + 1]; return root.chosen && !!e && root.folder.isSel(e.path) }
     property bool dropping: false
     // Rows are kept and handed to other entries as the list scrolls: one leaves with nothing of the last entry's.
-    ListView.onPooled: { root.dropping = false; spring.stop() }
+    ListView.onPooled: { root.dropping = false; root.pointerMoved = false; spring.stop() }
+    ListView.onReused: root.pointerMoved = false
 
     function value(key: string): string {
         switch (key) {
@@ -53,7 +56,7 @@ Item {
             if (root.folder.mode !== "search" || top.length === 0 || (dir !== top && !dir.startsWith(top.endsWith("/") ? top : top + "/"))) return Fmt.pretty(dir)
             const head = top === "/" ? "/" : Fmt.name(top)
             const rest = dir.slice(top.length).replace(/^\//, "")
-            return rest.length === 0 ? head : (head.endsWith("/") ? head : head + "/") + rest
+            return rest.length === 0 ? head : root.folder.scope === "indexed" ? "/" + rest : rest
         }
         case "snippet": return root.snippet
         }
@@ -69,9 +72,8 @@ Item {
         topRightRadius: root.joinUp ? 0 : r
         bottomLeftRadius: root.joinDown ? 0 : r
         bottomRightRadius: root.joinDown ? 0 : r
-        color: root.dropping ? Theme.selectionHover : root.chosen ? (root.lit ? (root.hovered ? Theme.selectionHover : Theme.selection) : Theme.fillPress) : root.hovered ? Theme.fill : "transparent"
-        border.width: root.dropping || root.focused ? Math.max(1, Theme.dp(1.5)) : 0
-        border.color: root.dropping ? Theme.accent : Theme.alpha(Theme.accent, 0.55)
+        color: root.dropping ? Theme.selectionHover : root.chosen ? (root.lit ? (root.hovered ? Theme.selectionHover : Theme.selection) : Theme.fillPress) : root.focused ? Theme.selection : root.hovered ? Theme.fill : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     }
 
     Row {
@@ -88,31 +90,44 @@ Item {
                 entry: root.model
                 dim: root.cut
             }
-            Txt {
-                id: label
+            Column {
+                id: words
                 visible: !root.renaming
                 anchors.left: icon.right
-                anchors.leftMargin: Theme.dp(10)
+                anchors.leftMargin: Theme.dp(12)
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.dp(8)
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: root.searchResult ? -Theme.dp(8) : 0
-                text: root.name
-                size: Theme.row
-                color: Theme.ink
-                elide: Text.ElideMiddle
-                opacity: root.cut ? 0.6 : 1
-            }
-            Txt {
-                visible: root.searchResult && !root.renaming
-                anchors.left: label.left
-                anchors.right: label.right
-                anchors.top: label.bottom
-                anchors.topMargin: Theme.dp(1)
-                text: root.value("where")
-                size: Theme.small
-                color: Theme.ink2
-                elide: Text.ElideMiddle
+                spacing: Theme.dp(2)
+                MatchText {
+                    id: label
+                    width: parent.width
+                    value: root.name
+                    selected: root.chosen
+                    query: root.searchResult && !root.folder.content ? root.folder.query : ""
+                    size: Theme.row
+                    color: Theme.ink
+                    opacity: root.cut ? 0.6 : 1
+                }
+                Txt {
+                    visible: root.searchResult
+                    width: parent.width
+                    text: root.value("where")
+                    size: Theme.small
+                    color: Theme.ink2
+                    elide: Text.ElideMiddle
+                }
+                MatchText {
+                    visible: root.searchResult && root.folder.content && root.snippet.length > 0
+                    width: parent.width
+                    value: I18n.tr("Line %1", Fmt.num(root.model.line, 0)) + " · " + root.snippet
+                    query: root.folder.query
+                    literal: true
+                    selected: root.chosen
+                    elideMode: Text.ElideRight
+                    size: Theme.small
+                    color: Theme.ink2
+                }
             }
             Loader {
                 active: root.renaming
@@ -155,6 +170,8 @@ Item {
         id: hit
         anchors.fill: parent
         hoverEnabled: true
+        onPositionChanged: root.pointerMoved = true
+        onExited: root.pointerMoved = false
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         drag.target: root.renaming ? null : proxy
         drag.threshold: Theme.dp(8)

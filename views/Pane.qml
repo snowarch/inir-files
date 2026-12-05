@@ -11,6 +11,7 @@ FocusScope {
     required property var page
     property alias folder: folder
     readonly property bool active: root.browser.activePane === root
+    onActiveChanged: if (!root.active && folder.searching) folder.pauseSearch()
     property string viewMode: Prefs.get("view")
     property string searchViewMode: "list"
     readonly property string displayMode: folder.mode === "search" ? root.searchViewMode : root.viewMode
@@ -86,6 +87,7 @@ FocusScope {
             root.viewAwake = true
         } else {
             if (root.view && root.shownPlace.length > 0) root.memo[root.shownPlace] = root.view.contentY
+            if (folder.searching) folder.pauseSearch()
             sleepView.restart()
         }
     }
@@ -108,6 +110,7 @@ FocusScope {
 
     Folder {
         id: folder
+        browser: root.browser
         onRevealed: i => { if (loader.item && !root.pendingScroll) loader.item.reveal(i) }
         onPlaceChanged: {
             if (root.view && root.shownPlace.length > 0) root.memo[root.shownPlace] = root.view.contentY
@@ -251,7 +254,11 @@ FocusScope {
             event.accepted = true
             return
         }
-        if (k === Qt.Key_Return || k === Qt.Key_Enter) { root.openSelection(ctrl || shift); event.accepted = true; return }
+        if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+            if (f.mode === "search") root.browser.head.resultAction(ctrl ? "tab" : "open")
+            else root.openSelection(ctrl || shift)
+            event.accepted = true; return
+        }
         // Backspace goes back, as in other file managers; with nowhere back, up. Typed letters lose their last first.
         if (k === Qt.Key_Backspace) {
             if (root.typed.length > 0) { root.typed = root.typed.slice(0, -1); typing.restart() }
@@ -269,7 +276,7 @@ FocusScope {
         }
         if (k === Qt.Key_Escape) {
             if (root.filterOpen || f.filterText.length > 0) root.closeFilter()
-            else if (f.mode === "search") root.browser.head.clearSearch()
+            else if (f.mode === "search" || root.browser.head.searchOpen) root.browser.head.escapeSearch()
             else if (f.selCount > 0) f.clearSel()
             else if (root.browser.chooser) root.browser.cancelChooser()
             event.accepted = true
@@ -283,6 +290,7 @@ FocusScope {
             return
         }
         if (!ctrl && event.text.length === 1 && event.text >= " " && event.text !== "\u007f") {
+            if (f.mode === "search") { root.browser.head.appendQuery(event.text); event.accepted = true; return }
             if (!Prefs.get("typeAhead")) { root.browser.head.startSearch(event.text); event.accepted = true; return }
             root.typed += event.text.toLowerCase()
             typing.restart()
@@ -340,7 +348,7 @@ FocusScope {
         id: loader
         anchors.fill: parent
         focus: true
-        active: root.viewAwake
+        active: root.viewAwake && !folder.searchTransition
         sourceComponent: folder.mode === "start" ? homeView : root.displayMode === "list" ? listView : root.displayMode === "columns" ? columnsView : root.displayMode === "gallery" ? galleryView : gridView
         onLoaded: {
             const place = folder.place
@@ -383,7 +391,7 @@ FocusScope {
         if (f.error.length > 0) return "error"
         if (f.loading || f.model.count > 0) return ""
         if (f.mode !== "search" && f.filterText.trim().length > 0) return "infilter"
-        if (f.mode === "search") return f.searching ? "searching" : f.searchError ? "searcherror" : f.searchStopped ? "stopped" : f.searchSkipped ? "partial" : f.hasSearchFilters || f.found.length > 0 ? "filtered" : f.query.length > 0 ? "nothing" : ""
+        if (f.mode === "search") return !f.query ? "searchready" : f.searching ? "searching" : f.searchError ? "searcherror" : f.searchStopped ? "stopped" : f.searchSkipped ? "partial" : f.hasSearchFilters || f.found.length > 0 ? "filtered" : f.query.length > 0 ? "nothing" : ""
         return f.mode
     }
     Item {
@@ -405,7 +413,7 @@ FocusScope {
                 Glyph {
                     anchors.centerIn: parent
                     visible: root.blank !== "searching"
-                    name: ({ error: folder.error === "denied" ? "lock" : "error", searching: "search", searcherror: "error", partial: "error", stopped: "search_off", nothing: "search_off", filtered: "filter_alt_off", infilter: "filter_list_off", trash: "delete", recent: "schedule", folder: "folder_open" })[root.blank] ?? "folder_open"
+                    name: ({ error: folder.error === "denied" ? "lock" : "error", searching: "search", searchready: "search", searcherror: "error", partial: "error", stopped: "search_off", nothing: "search_off", filtered: "filter_alt_off", infilter: "filter_list_off", trash: "delete", recent: "schedule", folder: "folder_open" })[root.blank] ?? "folder_open"
                     size: Theme.dp(34)
                     color: Theme.ink3
                 }
@@ -427,6 +435,7 @@ FocusScope {
                 text: {
                     switch (root.blank) {
                     case "error": return folder.error === "denied" ? I18n.tr("No permission to open this folder") : folder.error === "missing" ? I18n.tr("This folder no longer exists") : I18n.tr("This place could not be read")
+                    case "searchready": return I18n.tr("Find files")
                     case "searching": return I18n.tr("Searching")
                     case "searcherror": return I18n.tr("Search could not finish")
                     case "partial": return I18n.tr("Search incomplete")
@@ -448,6 +457,7 @@ FocusScope {
                 text: {
                     switch (root.blank) {
                     case "error": return folder.error === "denied" || folder.error === "missing" ? Fmt.pretty(folder.path) : Errors.text(folder.error)
+                    case "searchready": return I18n.tr("Type a name or text to start searching.")
                     case "searching": return folder.content ? I18n.tr("Looking for matching text…") : I18n.tr("%1 items checked", Fmt.num(folder.scanned, 0))
                     case "searcherror": return Errors.text(folder.searchError)
                     case "partial": return I18n.tr("Some locations could not be read.")
@@ -478,16 +488,34 @@ FocusScope {
                     onClicked: Prefs.set("hidden", true)
                 }
                 Pill {
-                    visible: root.blank === "nothing" && !folder.content
+                    visible: root.blank === "nothing" && folder.scope === "folder"
+                    text: I18n.tr("Search in subfolders")
+                    glyph: "folder_open"
+                    onClicked: folder.setScope("recursive")
+                }
+                Pill {
+                    visible: root.blank === "nothing" && folder.scope !== "indexed" && folder.scope !== "folder" && !folder.content && root.width >= Theme.dp(660)
+                    text: I18n.tr("Search everywhere")
+                    glyph: "travel_explore"
+                    onClicked: folder.setScope("indexed")
+                }
+                Pill {
+                    visible: root.blank === "nothing" && !folder.content && folder.scope !== "indexed" && folder.scope !== "folder"
                     text: I18n.tr("Search inside files")
                     glyph: "manage_search"
                     onClicked: folder.content = true
                 }
                 Pill {
-                    visible: root.blank === "searcherror" || root.blank === "stopped" || root.blank === "partial"
+                    visible: (root.blank === "searcherror" && folder.searchError !== "indexcontent") || root.blank === "stopped" || root.blank === "partial"
                     text: I18n.tr("Search again")
                     glyph: "refresh"
                     onClicked: folder.runSearch()
+                }
+                Pill {
+                    visible: root.blank === "searcherror" && folder.searchError === "indexcontent"
+                    text: I18n.tr("Home")
+                    glyph: "home"
+                    onClicked: folder.setScope("home")
                 }
                 Pill {
                     text: I18n.tr("Clear filters")
