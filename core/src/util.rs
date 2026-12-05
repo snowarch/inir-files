@@ -176,6 +176,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
 pub fn fold(s: &str) -> String {
     s.chars()
         .flat_map(|c| c.to_lowercase())
+        .filter(|c| !matches!(*c, '\u{0300}'..='\u{036f}'))
         .map(|c| match c {
             'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
             'é' | 'è' | 'ë' | 'ê' => 'e',

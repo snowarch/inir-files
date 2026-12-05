@@ -31,6 +31,14 @@ def main():
         old = root / "Report-old.txt"
         old.write_text("old\n")
         os.utime(old, (1000000000, 1000000000))
+        (root / "Canción.txt").write_text("accent\n")
+        (root / "Cancion\u0301.txt").write_text("accent\n")
+        (root / "IMG_2026.jpg").touch()
+        (root / "IMG_20260.jpg").touch()
+        heavy = root / "node_modules"
+        heavy.mkdir()
+        (heavy / "heavy-needle.txt").write_text("heavy-only content\n")
+        (root / "large.bin").write_bytes(b"x" * 1100000)
         for i in range(5000):
             (sub / f"item-{i:04d}.txt").touch()
 
@@ -65,13 +73,18 @@ def main():
         def search(token, query, **kwargs):
             start = time.monotonic()
             send("search", token=token, root=str(root), query=query, **kwargs)
-            results = []
+            results = {}
+            first = None
             while True:
                 msg = receive(lambda m: m.get("event") == "search" and m.get("token") == token)
-                results.extend(msg["entries"])
+                for path in msg.get("removed", []):
+                    results.pop(path, None)
+                if msg["entries"] and first is None:
+                    first = (time.monotonic() - start) * 1000
+                results.update((e["path"], e) for e in msg["entries"])
                 if msg.get("done"):
-                    print(f"{token}: {len(results)} results in {(time.monotonic()-start)*1000:.1f} ms")
-                    return results, msg
+                    print(f"{token}: {len(results)} results in {(time.monotonic()-start)*1000:.1f} ms; first={first}")
+                    return list(results.values()), msg
 
         def names(result):
             return {e["name"] for e in result[0]}
@@ -85,6 +98,14 @@ def main():
             assert names(search("kind-before-limit", "report", kind="image", limit=1)) == {"Report.png"}
             assert names(search("modified", "report", kind="document", modifiedAfter=1700000000000)) == {"Report.txt", "Report final.txt"}
             assert names(search("content-kind", "unique needle", kind="image", content=True)) == set()
+            assert names(search("accent", "cancion")) == {"Canción.txt", "Cancion\u0301.txt"}
+            assert names(search("glob-stem", "IMG_20??")) == {"IMG_2026.jpg"}
+            assert not names(search("heavy-skip", "heavy-needle"))
+            assert names(search("heavy-include", "heavy-needle", includeHeavy=True)) == {"heavy-needle.txt"}
+            assert not names(search("heavy-content-skip", "heavy-only content", content=True))
+            assert names(search("heavy-content-include", "heavy-only content", content=True, includeHeavy=True)) == {"heavy-needle.txt"}
+            assert names(search("size", "large", minSize=1000000, maxSize=100000000)) == {"large.bin"}
+            assert not names(search("size-excluded", "large", maxSize=1000000))
             result, done = search("limit", "*.txt", limit=100)
             assert len(result) == 100 and done["limited"]
             result, done = search("empty", "zzzzz_no_match")

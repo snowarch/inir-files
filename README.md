@@ -110,7 +110,7 @@ Measured locally on Linux (x86_64):
 |---|---|
 | `Ctrl+K` / `Ctrl+P` | Command & Jump Palette (`Enter` open, `Ctrl+Enter` new tab, `Alt+Enter` new tiled window) |
 | `Ctrl+/` | Instant in-folder fuzzy filter (zero disk I/O) |
-| `Ctrl+F` | Search by name, wildcard or file contents (`ripgrep`); choose folder scope, file type, modified date and result order |
+| `Ctrl+F` | Search by name, wildcard or file contents (`ripgrep`); choose folder, subfolders, Home or indexed locations; filter by type, modified date and size; order results |
 | `Ctrl+Shift+U` | Multi-core Disk Space Analyzer with drill-down and trash |
 | `Ctrl+1` / `2` / `3` / `4` | Grid, List, Miller Columns, full-bleed Gallery (remembered per folder) |
 | `Space` | Full-window Quick Look (`PageDown`/`PageUp` for PDF pages) |
@@ -175,6 +175,7 @@ dbus-run-session -- python3 tests/search_protocol.py
 | `pdftoppm`, `pdfinfo` (poppler) | PDF page previews and document facts |
 | `magick` (ImageMagick) | AVIF, HEIC, JPEG XL and camera RAW previews |
 | `rg` (ripgrep) | Fast literal text search in non-binary files up to 50 MB |
+| `plocate` | Optional indexed filename search (refresh the system index with `updatedb`) |
 | `7z`, `bsdtar` | Archive inspection, compression (zip, 7z, tar.zst/xz/gz) and extraction |
 | `udisksctl`, `gio` | Disk mounting/ejection and GVfs remote servers |
 | `pkexec` (Polkit) | Open as Administrator elevated file helper |
@@ -183,3 +184,10 @@ dbus-run-session -- python3 tests/search_protocol.py
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.
+
+
+### Search behavior
+
+Name search is case- and accent-insensitive, with exact names and stems ahead of prefixes, word starts, substrings and fuzzy matches. Wildcards support `*` and `?`. Recursive searches skip heavy build and cache directories by default; enable **Heavy folders** to include them. Hidden entries follow the window's hidden-files setting. The indexed scope uses the existing plocate database for filenames; choose Home or a folder to search file contents with ripgrep. Name search retains up to 3,000 best matches by relevance. Content search is limited to 3,000 matches.
+
+Use Up/Down to select a result, Enter to open it, Ctrl+Enter to open its folder in a new tab, and Alt+Enter to reveal it in its folder. Escape clears the query, then closes search.
