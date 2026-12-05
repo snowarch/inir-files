@@ -21,7 +21,9 @@ Item {
     readonly property bool lit: root.pane.active
     readonly property bool renaming: root.pane.browser.renaming === root.path
     readonly property bool cut: { void root.pane.browser.actions.clipRev; return root.pane.browser.actions.isCut(root.path) }
-    readonly property bool hovered: hit.containsMouse
+    property bool pointerMoved: false
+    readonly property bool hovered: hit.containsMouse && root.pointerMoved
+    onPathChanged: root.pointerMoved = false
     // Photos and films fill their square; anything else is drawn whole, over its name.
     readonly property bool media: !root.dir && (root.model.kind === "image" || root.model.kind === "video") && Core.wantsThumb(root.model)
     readonly property real side: Math.max(0, root.width - root.gap)
@@ -30,7 +32,8 @@ Item {
 
     z: root.renaming ? 2 : 0
     // Tiles are kept and handed to other entries as the gallery scrolls: one leaves with nothing of the last entry's.
-    GridView.onPooled: { root.dropping = false; spring.stop() }
+    GridView.onPooled: { root.dropping = false; root.pointerMoved = false; spring.stop() }
+    GridView.onReused: root.pointerMoved = false
 
     // The corner that chooses a tile and keeps the rest of the choice: the ring and a margin round it.
     function onRing(x: real, y: real): bool {
@@ -50,16 +53,13 @@ Item {
         Item {
             id: content
             anchors.fill: parent
-            // Chosen, or waiting for a drop, the picture draws back and the tint shows round it.
-            scale: root.chosen ? 0.86 : root.dropping ? 0.93 : 1
-            Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
 
             // On whole pixels: a picture half a pixel off is resampled soft.
             FileIcon {
                 id: icon
                 x: Math.round((parent.width - width) / 2)
-                y: root.media ? 0 : Math.round(parent.height * (label.visible ? 0.4 : 0.5) - height / 2)
-                size: root.media ? root.side : Math.round(root.side * 0.44)
+                y: root.media ? Math.round((parent.height - height) / 2) : Math.round(parent.height * (label.visible ? 0.4 : 0.5) - height / 2)
+                size: root.media ? Math.round(root.side * (root.chosen ? 0.86 : root.dropping ? 0.93 : 1)) : Math.round(root.side * 0.44)
                 crop: root.media
                 entry: root.model
                 dim: root.cut
@@ -127,6 +127,8 @@ Item {
 
     MouseArea {
         id: hit
+        onPositionChanged: root.pointerMoved = true
+        onExited: root.pointerMoved = false
         anchors.fill: tile
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton

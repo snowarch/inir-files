@@ -141,7 +141,6 @@ FocusScope {
             ParallelAnimation {
                 id: appear
                 NumberAnimation { target: card; property: "opacity"; from: 0; to: 1; duration: Theme.fast; easing.type: Easing.OutCubic }
-                NumberAnimation { target: card; property: "scale"; from: 0.97; to: 1; duration: Theme.fast; easing.type: Easing.OutCubic }
             }
 
             RectangularShadow {
@@ -156,9 +155,6 @@ FocusScope {
                 anchors.fill: parent
                 radius: Theme.round(14)
                 color: Theme.raised
-                border.width: Theme.light ? 0 : 1
-                border.color: Theme.line
-                Rectangle { x: parent.radius; width: parent.width - parent.radius * 2; y: 1; height: 1; color: Theme.edge }
             }
             MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
             Column {
@@ -266,7 +262,7 @@ FocusScope {
                             anchors.fill: parent
                             enabled: !row.sep && !row.header
                             hoverEnabled: true
-                            onContainsMouseChanged: if (containsMouse) {
+                            onPositionChanged: if (containsMouse) {
                                 root.setCurrent(card.index, row.index)
                                 if (row.modelData.sub) subTimer.restart()
                                 else subTimer.stop()

@@ -199,11 +199,12 @@ Inset {
                     Rectangle {
                         id: plate
                         property bool dropping: false
+                        property bool pointerMoved: false
                         anchors.verticalCenter: parent.verticalCenter
                         height: Theme.dp(28)
                         width: inner.width + Theme.dp(16)
                         radius: Theme.round(9)
-                        color: plate.dropping ? Theme.selectionHover : crumbMouse.pressed ? Theme.fillPress : crumbMouse.containsMouse && crumb.modelData.path.length > 0 ? Theme.fillHover : "transparent"
+                        color: plate.dropping ? Theme.selectionHover : crumbMouse.pressed ? Theme.fillPress : crumbMouse.containsMouse && plate.pointerMoved && crumb.modelData.path.length > 0 ? Theme.fill : "transparent"
                         Row {
                             id: inner
                             anchors.centerIn: parent
@@ -229,6 +230,8 @@ Inset {
                         }
                         MouseArea {
                             id: crumbMouse
+                            onPositionChanged: plate.pointerMoved = true
+                            onExited: plate.pointerMoved = false
                             anchors.fill: parent
                             hoverEnabled: true
                             enabled: crumb.modelData.path.length > 0
@@ -274,15 +277,18 @@ Inset {
                     }
                     Rectangle {
                         id: morePlate
+                        property bool pointerMoved: false
                         visible: crumb.index === 0 && root.folded > 0
                         anchors.verticalCenter: parent.verticalCenter
                         height: Theme.dp(28)
                         width: Theme.dp(32)
                         radius: Theme.round(9)
-                        color: moreMouse.pressed ? Theme.fillPress : moreMouse.containsMouse ? Theme.fillHover : "transparent"
+                        color: moreMouse.pressed ? Theme.fillPress : moreMouse.containsMouse && morePlate.pointerMoved ? Theme.fill : "transparent"
                         Glyph { anchors.centerIn: parent; name: "more_horiz"; size: Theme.dp(18); color: Theme.ink2 }
                         MouseArea {
                             id: moreMouse
+                            onPositionChanged: morePlate.pointerMoved = true
+                            onExited: morePlate.pointerMoved = false
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: root.browser.menus.openAt(root.crumbs.slice(1, root.folded + 1).reverse().map(c => ({ text: c.name, glyph: "folder", run: () => root.folder.go(c.path) })), morePlate, true)

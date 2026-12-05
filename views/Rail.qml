@@ -197,21 +197,20 @@ Item {
             return 0
         }
         width: parent ? parent.width : 0
-        height: Theme.dp(place.it.meter >= 0 ? 44 : 34)
+        height: Theme.dp(place.it.meter >= 0 ? 48 : 36)
         z: place.lifted ? 2 : 0
         transform: Translate {
             y: place.lifted ? reorder.translation.y : place.shift
             Behavior on y { enabled: !place.lifted; NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
         }
         HoverHandler { id: rowHover }
+        property bool pointerMoved: false
         Rectangle {
             anchors.fill: parent
-            anchors.leftMargin: Theme.dp(10)
-            anchors.rightMargin: Theme.dp(10)
-            radius: Theme.round(10)
-            color: place.lifted ? Theme.raised : place.dropping ? Theme.selectionHover : place.current ? Theme.accentPlate : placeMouse.pressed ? Theme.fillPress : rowHover.hovered ? Theme.fill : "transparent"
-            border.width: place.dropping ? Math.max(1, Theme.dp(1.5)) : place.lifted && !Theme.light ? 1 : 0
-            border.color: place.dropping ? Theme.accent : Theme.line
+            anchors.leftMargin: Theme.dp(8)
+            anchors.rightMargin: Theme.dp(8)
+            radius: Theme.round(8)
+            color: place.lifted ? Theme.raised : place.dropping ? Theme.selectionHover : place.current ? Theme.accentPlate : placeMouse.pressed ? Theme.fillPress : rowHover.hovered && place.pointerMoved ? Theme.fill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         }
         // Where a dropped folder joins the bookmarks.
@@ -284,7 +283,7 @@ Item {
             }
             Act {
                 id: sweep
-                visible: place.full && rowHover.hovered
+                visible: place.full && rowHover.hovered && place.pointerMoved
                 anchors.verticalCenter: parent.verticalCenter
                 size: Theme.dp(24)
                 glyphSize: Theme.dp(16)
@@ -305,6 +304,8 @@ Item {
         }
         MouseArea {
             id: placeMouse
+            onPositionChanged: place.pointerMoved = true
+            onExited: place.pointerMoved = false
             anchors.fill: parent
             anchors.rightMargin: ejectAct.visible || sweep.visible ? Theme.dp(44) : 0
             hoverEnabled: true
