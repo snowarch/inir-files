@@ -77,7 +77,7 @@ Item {
     property int searchSkipped: 0
     property bool searchStopped: false
     property string searchError: ""
-    property bool selectSearchFirst: false
+    property bool autoSearchSelection: false
     property bool searching: false
     property int scanned: 0
     property string token: ""
@@ -493,10 +493,7 @@ Item {
                 root.appendRows(shown, 0)
                 for (let k = 0; k < shown.length; k++) root.at[shown[k].path] = start + k
             }
-            if (root.selectSearchFirst && root.all.length > 0) {
-                root.selectSearchFirst = false
-                root.only(0)
-            }
+            if (root.autoSearchSelection && shown.length > 0) root.chooseBestSearch(root.all.length - shown.length)
         }
         if (root.pendingHits.length > 0) return
         searchDrain.stop()
@@ -536,6 +533,23 @@ Item {
         root.current = root.indexOf(currentPath)
         root.anchor = root.indexOf(anchorPath)
         root.selRev++
+        if (root.autoSearchSelection && root.current < 0) root.chooseBestSearch(0)
+    }
+    function chooseBestSearch(start: int): void {
+        if (!root.autoSearchSelection || root.all.length === 0) return
+        const compare = root.searchComparator()
+        let best = root.current
+        for (let i = start; i < root.all.length; i++) {
+            if (best < 0 || compare(root.all[i], root.all[best]) < 0) best = i
+        }
+        if (best > 0) {
+            const next = root.all.slice()
+            entries.move(best, 0, 1)
+            next.unshift(next.splice(best, 1)[0])
+            root.all = next
+            root.reindex()
+        }
+        if (best >= 0 && (best !== 0 || root.current !== 0 || root.selCount !== 1 || !root.isSel(root.all[0].path))) root.only(0, true)
     }
     function beginSearch(): void {
         if (root.mode === "search") return
@@ -597,10 +611,12 @@ Item {
         if (root.token.length > 0) Core.call("cancel", { token: root.token })
         root.token = ""
         root.searching = false
-        root.selectSearchFirst = false
+        root.autoSearchSelection = false
     }
     function pauseSearch(): void {
+        const automatic = root.autoSearchSelection
         root.cancelSearch()
+        root.autoSearchSelection = automatic
         root.searchStopped = true
         root.sortSearch()
     }
@@ -624,6 +640,7 @@ Item {
         root.searchStopped = false
         root.searchError = ""
         root.searching = root.query.length > 0
+        root.autoSearchSelection = root.searching
         root.loading = false
         root.error = ""
         root.reset()
@@ -665,13 +682,12 @@ Item {
 
     // Search sorting is per pane and does not modify folder preferences.
     // Keep streaming rows stable while crawling; finalize a globally ordered list once.
-    function sortSearch(): void {
-        if (root.mode !== "search" || root.searching) return
+    function searchComparator(): var {
         const key = root.searchSortKey
         const sign = root.searchDesc ? -1 : 1
-        sortDrain.stop()
-        root.sortTarget = []
         const keys = Object.create(null)
+        const depths = Object.create(null)
+        const depth = p => depths[p] ?? (depths[p] = p.split("/").length)
         const parts = s => keys[s] ?? (keys[s] = root.foldStr(s).match(/\d+|[^\d]+/g) ?? [])
         const collate = (a, b) => {
             const aa = parts(a), bb = parts(b)
@@ -688,11 +704,11 @@ Item {
             }
             return aa.length - bb.length || a.localeCompare(b)
         }
-        const compare = (a, b) => {
+        return (a, b) => {
             let cmp = 0
             switch (key) {
             case "relevance":
-                cmp = a.score - b.score || a.path.split("/").length - b.path.split("/").length
+                cmp = a.score - b.score || depth(a.path) - depth(b.path)
                 break
             case "mtime": cmp = a.mtime - b.mtime; break
             case "size": cmp = a.size - b.size; break
@@ -701,10 +717,18 @@ Item {
             }
             return sign * (cmp || collate(a.name, b.name) || collate(a.path, b.path))
         }
-        const sorted = root.found.slice().sort(compare)
+    }
+    function sortSearch(): void {
+        if (root.mode !== "search" || root.searching) return
+        sortDrain.stop()
+        root.sortTarget = []
+        const sorted = root.found.slice().sort(root.searchComparator())
         root.found = sorted
         const next = sorted.filter(root.fits)
-        if (next.length === root.all.length && next.every((e, i) => e.path === root.all[i].path)) return
+        if (next.length === root.all.length && next.every((e, i) => e.path === root.all[i].path)) {
+            if (root.autoSearchSelection && next.length > 0 && root.current !== 0) root.only(0, true)
+            return
+        }
         root.sortTarget = next
         root.sortCursor = 0
         sortDrain.start()
@@ -717,19 +741,30 @@ Item {
         const currentPath = root.all[root.current]?.path ?? ""
         const anchorPath = root.all[root.anchor]?.path ?? ""
         const next = root.all.slice()
-        const until = Math.min(root.sortCursor + 64, next.length)
-        for (let i = root.sortCursor; i < until; i++) {
-            if (next[i].path === root.sortTarget[i].path) continue
+        const deadline = Date.now() + 3
+        let until = root.sortCursor
+        let moves = 0
+        while (until < next.length) {
+            const i = until
+            if (next[i].path === root.sortTarget[i].path) { until++; continue }
+            if (moves >= 64 || (moves > 0 && Date.now() >= deadline)) break
             const at = next.findIndex((e, j) => j >= i && e.path === root.sortTarget[i].path)
-            if (at < 0) continue
-            entries.move(at, i, 1)
-            next.splice(i, 0, next.splice(at, 1)[0])
+            if (at < 0) { until++; continue }
+            let count = 1
+            while (at + count < next.length && next[at + count].path === root.sortTarget[i + count].path) count++
+            entries.move(at, i, count)
+            next.splice(i, 0, ...next.splice(at, count))
+            until += count
+            moves++
         }
-        root.all = next
-        root.reindex()
-        root.current = root.indexOf(currentPath)
-        root.anchor = root.indexOf(anchorPath)
-        root.selRev++
+        if (moves > 0) {
+            root.all = next
+            root.reindex()
+            root.current = root.indexOf(currentPath)
+            root.anchor = root.indexOf(anchorPath)
+            root.selRev++
+        }
+        if (root.autoSearchSelection && next.length > 0 && root.current !== 0) root.only(0, true)
         root.sortCursor = until
         if (until >= next.length) {
             sortDrain.stop()
@@ -742,7 +777,8 @@ Item {
         root.searchSortKey = key
         root.searchDesc = desc
         if (root.browser) { root.browser.searchOrder = key; root.browser.searchReverse = desc }
-        root.sortSearch()
+        if (root.searching && root.autoSearchSelection) root.chooseBestSearch(0)
+        else root.sortSearch()
     }
 
     // The kind a result counts under in the search's filter.
@@ -786,12 +822,14 @@ Item {
     // ---- choosing
     function isSel(path: string): bool { return root.selected[path] === true }
     function clearSel(): void {
+        root.autoSearchSelection = false
         root.selected = ({})
         root.selCount = 0
         root.selRev++
     }
-    function only(i: int): void {
+    function only(i: int, automatic: var): void {
         if (i < 0 || i >= root.all.length) return
+        if (automatic !== true) root.autoSearchSelection = false
         root.selected = ({})
         root.selCount = 0
         root.add(i)
@@ -806,6 +844,7 @@ Item {
         if (!root.selected[p]) { root.selected[p] = true; root.selCount++ }
     }
     function toggle(i: int): void {
+        root.autoSearchSelection = false
         if (i < 0 || i >= root.all.length) return
         const p = root.all[i].path
         if (root.selected[p]) { delete root.selected[p]; root.selCount-- }
@@ -815,6 +854,7 @@ Item {
         root.selRev++
     }
     function range(i: int, additive: bool): void {
+        root.autoSearchSelection = false
         if (!additive) { root.selected = ({}); root.selCount = 0 }
         const a = root.anchor >= 0 && root.anchor < root.all.length ? root.anchor : i
         for (let k = Math.min(a, i); k <= Math.max(a, i); k++) root.add(k)
@@ -823,18 +863,21 @@ Item {
         root.revealed(i)
     }
     function setSel(indices: var, additive: bool, base: var): void {
+        root.autoSearchSelection = false
         root.selected = additive && base ? Object.assign({}, base) : ({})
         for (const i of indices) if (i >= 0 && i < root.all.length) root.selected[root.all[i].path] = true
         root.selCount = Object.keys(root.selected).length
         root.selRev++
     }
     function selectAll(): void {
+        root.autoSearchSelection = false
         root.selected = ({})
         for (const e of root.all) root.selected[e.path] = true
         root.selCount = root.all.length
         root.selRev++
     }
     function invertSel(): void {
+        root.autoSearchSelection = false
         const next = {}
         for (const e of root.all) if (!root.selected[e.path]) next[e.path] = true
         root.selected = next
@@ -842,6 +885,7 @@ Item {
         root.selRev++
     }
     function selectByPaths(paths: var): void {
+        root.autoSearchSelection = false
         root.selected = ({})
         let first = -1
         for (const p of paths) {
@@ -864,6 +908,7 @@ Item {
     function chosenPaths(): var { return root.chosen().map(e => e.path) }
     // Moving with the keys: to a row, extending the choice with Shift, carrying only the focus with Ctrl.
     function moveTo(i: int, shift: bool, ctrl: bool): void {
+        root.autoSearchSelection = false
         if (entries.count === 0) return
         i = Math.max(0, Math.min(entries.count - 1, i))
         if (shift) root.range(i, false)

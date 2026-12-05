@@ -13,6 +13,7 @@ Item {
     // Narrow tiling windows (Niri/Umbriel half-tiles) collapse the 4-button pill into a single 1-click view button
     // instead of hiding view switching inside More.
     readonly property bool compact: root.width < Theme.dp(620) || (root.searchOpen && root.width < Theme.dp(760))
+    readonly property bool searchTight: root.searchOpen && root.width < Theme.dp(620)
     readonly property var viewOrder: ["grid", "list", "columns", "gallery"]
     function viewGlyph(mode: string): string {
         return ({ grid: "grid_view", list: "view_list", columns: "view_column", gallery: "photo_library" })[mode] ?? "grid_view"
@@ -59,7 +60,7 @@ Item {
         const f = root.folder
         if (!f || f.mode !== "search" || !f.query) return
         f.search(search.text, true)
-        if (f.model.count === 0) { f.selectSearchFirst = f.searching; return }
+        if (f.model.count === 0) return
         const i = Math.max(0, f.current)
         f.only(i)
         const entry = f.all[i]
@@ -133,6 +134,7 @@ Item {
         // A middle click opens the place in a new tab; a right click or a long press lists the places that way.
         Act {
             id: backAct
+            visible: !root.searchTight
             glyph: "arrow_back"
             tip: I18n.tr("Back")
             keys: "Alt+←"
@@ -143,6 +145,7 @@ Item {
         }
         Act {
             id: forwardAct
+            visible: !root.searchTight
             glyph: "arrow_forward"
             tip: I18n.tr("Forward")
             keys: "Alt+→"
@@ -152,6 +155,7 @@ Item {
             onMenuRequested: root.history(1, forwardAct)
         }
         Act {
+            visible: !root.searchTight
             glyph: "arrow_upward"
             tip: I18n.tr("Enclosing folder")
             keys: "Alt+↑"
@@ -230,7 +234,7 @@ Item {
         }
         Act {
             id: viewAct
-            visible: (root.compact || root.folder?.mode === "search") && (!root.folder || root.folder.mode !== "start")
+            visible: !root.searchTight && (root.compact || root.folder?.mode === "search") && (!root.folder || root.folder.mode !== "start")
             anchors.verticalCenter: parent.verticalCenter
             glyph: root.viewGlyph(root.pane ? root.pane.displayMode : "grid")
             tip: I18n.tr("View")
@@ -249,7 +253,7 @@ Item {
         }
         Act {
             id: sortAct
-            visible: !root.folder || root.folder.mode !== "start"
+            visible: !root.searchOpen && (!root.folder || root.folder.mode !== "start")
             anchors.verticalCenter: parent.verticalCenter
             glyph: "sort"
             tip: I18n.tr("Sort")

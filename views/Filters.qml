@@ -46,7 +46,9 @@ Item {
         { key: "relevance", text: I18n.tr("Relevance"), glyph: "sort" },
         { key: "name", text: I18n.tr("Name"), glyph: "sort_by_alpha" },
         { key: "mtime", text: I18n.tr("Modified"), glyph: "schedule" },
-        { key: "size", text: I18n.tr("Size"), glyph: "straighten" }
+        { key: "size", text: I18n.tr("Size"), glyph: "straighten" },
+        { key: "kind", text: I18n.tr("Kind"), glyph: "category" },
+        { key: "ext", text: I18n.tr("Extension"), glyph: "label" }
     ]
     readonly property var date: root.dates.find(d => d.key === root.folder?.dateFilter) ?? root.dates[0]
     readonly property var fileSize: root.sizes.find(d => d.key === root.folder?.sizeFilter) ?? root.sizes[0]

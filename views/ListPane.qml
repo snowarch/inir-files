@@ -12,8 +12,10 @@ Item {
     readonly property bool sideways: list.contentWidth > list.width + 1
     readonly property var folder: root.pane.folder
     readonly property int zoom: Math.max(0, Math.min(2, root.pane.listZoom))
-    readonly property real rowHeight: Theme.dp(root.folder.mode === "search" ? (root.folder.content ? [68, 76, 84] : [48, 56, 64])[root.zoom] : [28, 34, 46][root.zoom])
-    readonly property real iconSize: Theme.dp((root.folder.mode === "search" ? [24, 28, 36] : [16, 22, 32])[root.zoom])
+    readonly property bool compact: root.zoom === 0
+    readonly property real rowHeight: Theme.dp(root.folder.mode === "search" ? (root.folder.content ? [52, 76, 84] : [36, 56, 64])[root.zoom] : [24, 34, 46][root.zoom])
+    readonly property real iconSize: Theme.dp((root.folder.mode === "search" ? [16, 28, 36] : [16, 22, 32])[root.zoom])
+    readonly property real nameInset: Theme.dp(root.compact ? 8 : 12)
 
     readonly property var keys: {
         const f = root.folder
@@ -27,18 +29,31 @@ Item {
     readonly property var sortable: ({ name: "name", size: "size", mtime: "mtime", kind: "kind" })
     readonly property var defaults: ({ size: 132, mtime: 176, kind: 190, origin: 240, deleted: 150, where: 260, snippet: 320 })
     property var widths: Prefs.recall("columns", ({}))
+    property var searchWidths: Prefs.recall("searchColumns", ({}))
+    readonly property bool searching: root.folder.mode === "search"
+    property real resizeGuide: -1
+    function setColumnWidth(key: string, width: var): void {
+        const next = Object.assign({}, root.searching ? root.searchWidths : root.widths)
+        if (width === null) delete next[key]
+        else next[key] = root.searching ? Math.round(width * 100 / Theme.dp(100)) : Math.round(width)
+        if (root.searching) root.searchWidths = next
+        else root.widths = next
+    }
+    function saveColumnWidths(): void {
+        Prefs.remember(root.searching ? "searchColumns" : "columns", root.searching ? root.searchWidths : root.widths)
+    }
     function widthOf(key: string): real { return root.widths[key] ?? Theme.dp(root.defaults[key] ?? 140) }
     // A narrow pane lets go of the last columns first, as responsive tables do, before the name falls under its least
     // width: the keys come in order of worth, and one column always stays beside the name.
     readonly property var columns: {
         if (root.folder.mode === "search") {
             const total = Math.max(Theme.dp(360), list.width - Theme.dp(16))
-            const modified = Math.min(Theme.dp(168), Math.max(Theme.dp(104), total * 0.28))
-            const size = Math.min(Theme.dp(112), Math.max(Theme.dp(64), total * 0.17))
-            return [{ key: "name", width: total - modified - size }, { key: "mtime", width: modified }, { key: "size", width: size }]
+            const modified = root.searchWidths.mtime !== undefined ? Theme.dp(root.searchWidths.mtime) : Math.min(Theme.dp(168), Math.max(Theme.dp(104), total * 0.28))
+            const size = root.searchWidths.size !== undefined ? Theme.dp(root.searchWidths.size) : Math.min(Theme.dp(112), Math.max(Theme.dp(64), total * 0.17))
+            return [{ key: "name", width: Math.max(Theme.dp(180), total - modified - size) }, { key: "mtime", width: modified }, { key: "size", width: size }]
         }
         const rest = root.keys.slice(1).map(k => ({ key: k, width: root.widthOf(k) }))
-        const least = Theme.dp(220)
+        const least = Theme.dp(root.compact ? 180 : 220)
         const room = () => list.width - rest.reduce((a, c) => a + c.width, 0) - Theme.dp(12)
         while (rest.length > 1 && room() < least) rest.pop()
         return [{ key: "name", width: Math.max(least, room()) }].concat(rest)
@@ -89,7 +104,7 @@ Item {
                     }
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
-                        x: col.modelData.key === "size" ? parent.width - width - Theme.dp(12) : (col.index === 0 ? Theme.dp(10) + root.iconSize + Theme.dp(10) : Theme.dp(10))
+                        x: col.modelData.key === "size" ? parent.width - width - Theme.dp(12) : (col.index === 0 ? Theme.dp(10) + root.iconSize + root.nameInset : Theme.dp(10))
                         spacing: Theme.dp(4)
                         layoutDirection: col.modelData.key === "size" ? Qt.RightToLeft : Qt.LeftToRight
                         Caption {
@@ -112,30 +127,42 @@ Item {
                         enabled: col.sortKey.length > 0
                         onClicked: root.pane.browser.actions.sortBy(col.sortKey)
                     }
-                    // The edge between two headings moves the one on its left.
                     MouseArea {
                         visible: col.index > 0
-                        x: parent.width - Theme.dp(4)
+                        x: 0
                         width: Theme.dp(8)
                         height: parent.height
                         z: 2
                         cursorShape: Qt.SplitHCursor
                         property real startX: 0
                         property real startW: 0
-                        onPressed: mouse => { startX = mapToItem(head, mouse.x, 0).x; startW = col.modelData.width }
+                        property real pendingWidth: 0
+                        onPressed: mouse => {
+                            startX = mapToItem(head, mouse.x, 0).x
+                            startW = col.modelData.width
+                            pendingWidth = startW
+                            root.resizeGuide = col.mapToItem(head, 0, 0).x
+                        }
                         onPositionChanged: mouse => {
                             if (!pressed) return
-                            const w = Math.max(Theme.dp(64), startW + mapToItem(head, mouse.x, 0).x - startX)
-                            const next = Object.assign({}, root.widths)
-                            next[col.modelData.key] = Math.round(w)
-                            root.widths = next
+                            pendingWidth = Math.max(Theme.dp(64), startW - (mapToItem(head, mouse.x, 0).x - startX))
+                            root.resizeGuide = col.mapToItem(head, 0, 0).x + startW - pendingWidth
                         }
-                        onReleased: Prefs.remember("columns", root.widths)
+                        onReleased: {
+                            const key = col.modelData.key
+                            const width = pendingWidth
+                            root.resizeGuide = -1
+                            if (Math.abs(width - startW) >= 1) {
+                                root.setColumnWidth(key, width)
+                                root.saveColumnWidths()
+                            }
+                        }
+                        onCanceled: root.resizeGuide = -1
                         onDoubleClicked: {
-                            const next = Object.assign({}, root.widths)
-                            delete next[col.modelData.key]
-                            root.widths = next
-                            Prefs.remember("columns", next)
+                            const key = col.modelData.key
+                            root.resizeGuide = -1
+                            root.setColumnWidth(key, null)
+                            root.saveColumnWidths()
                         }
                     }
                     Rectangle {
@@ -150,6 +177,14 @@ Item {
             }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
+        Rectangle {
+            visible: root.resizeGuide >= 0
+            x: Math.max(0, Math.min(head.width - width, root.resizeGuide))
+            width: Math.max(1, Theme.dp(1))
+            height: head.height
+            color: Theme.ink2
+            z: 3
+        }
     }
 
     Item {
@@ -180,10 +215,12 @@ Item {
             reuseItems: true
             model: root.folder.model
             currentIndex: -1
+            onMovementStarted: root.folder.autoSearchSelection = false
             delegate: Line {
                 pane: root.pane
                 columns: root.columns
                 iconSize: root.iconSize
+                compact: root.compact
                 width: Math.max(list.width, root.contentWidth)
                 height: root.rowHeight
             }

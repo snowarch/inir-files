@@ -151,6 +151,7 @@ FocusScope {
         root.activate()
         root.held = false
         const f = folder
+        f.autoSearchSelection = false
         const path = f.all[i]?.path ?? ""
         root.pressedPath = path
         if (!path) return
@@ -177,6 +178,7 @@ FocusScope {
     // A finger held on a thing: its menu. The lift that ends the hold neither narrows the choice nor opens the thing.
     function holdItem(i: int, at: point, from: Item): void {
         const f = folder
+        f.autoSearchSelection = false
         if (root.browser.busy || i < 0 || i >= f.all.length) return
         if (!f.isSel(f.all[i].path)) f.only(i)
         root.narrowOnRelease = -1

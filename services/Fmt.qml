@@ -42,6 +42,16 @@ Singleton {
         if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(root.loc, "d MMM") + ", " + time
         return d.toLocaleDateString(root.loc, "d MMM yyyy")
     }
+    function whenShort(ms: real): string {
+        if (!ms || ms <= 0) return ""
+        const d = new Date(ms)
+        const now = new Date()
+        const time = d.toLocaleTimeString(root.loc, "HH:mm")
+        if (root.sameDay(d, now)) return I18n.tr("Today, %1", time)
+        const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+        if (root.sameDay(d, y)) return I18n.tr("Yesterday, %1", time)
+        return d.toLocaleDateString(root.loc, d.getFullYear() === now.getFullYear() ? "d MMM" : "d MMM yy")
+    }
     function full(ms: real): string {
         if (!ms || ms <= 0) return ""
         const d = new Date(ms)

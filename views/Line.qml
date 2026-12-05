@@ -23,6 +23,7 @@ Item {
     property var pane
     property var columns: []
     property real iconSize: Theme.dp(20)
+    property bool compact: false
 
     readonly property var folder: root.pane.folder
     readonly property bool chosen: { void root.folder.selRev; return root.folder.isSel(root.path) }
@@ -64,7 +65,7 @@ Item {
     }
 
     Rectangle {
-        readonly property real r: Theme.dp(8)
+        readonly property real r: Theme.dp(root.compact ? 4 : 8)
         anchors.fill: parent
         anchors.leftMargin: Theme.dp(6)
         anchors.rightMargin: Theme.dp(6)
@@ -82,51 +83,88 @@ Item {
         Item {
             width: root.nameWidth - Theme.dp(6)
             height: parent.height
-            FileIcon {
+            Loader {
                 id: icon
                 x: Theme.dp(10)
                 y: Math.round((parent.height - height) / 2)
-                size: root.iconSize
-                entry: root.model
-                dim: root.cut
+                width: root.iconSize
+                height: width
+                sourceComponent: root.compact ? symbolic : fullIcon
             }
-            Column {
+            Component {
+                id: symbolic
+                Glyph {
+                    size: root.iconSize
+                    name: root.model.broken ? "link_off" : root.link ? "link" : root.dir ? "folder" : ({
+                        image: "image", video: "movie", audio: "music_note",
+                        document: "description", pdf: "picture_as_pdf", text: "description",
+                        code: "code", archive: "folder_zip", disk: "hard_drive",
+                        font: "font_download", app: "apps", executable: "terminal"
+                    })[root.model.kind] ?? "draft"
+                    color: root.chosen ? Theme.ink : Theme.ink2
+                    opacity: root.cut ? 0.5 : root.model.hidden ? 0.62 : 1
+                }
+            }
+            Component {
+                id: fullIcon
+                FileIcon {
+                    size: root.iconSize
+                    entry: root.model
+                    dim: root.cut
+                }
+            }
+            Loader {
                 id: words
-                visible: !root.renaming
+                active: !root.renaming
                 anchors.left: icon.right
-                anchors.leftMargin: Theme.dp(12)
+                anchors.leftMargin: Theme.dp(root.compact ? 8 : 12)
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.dp(8)
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.dp(2)
-                MatchText {
-                    id: label
-                    width: parent.width
-                    value: root.name
-                    selected: root.chosen
-                    query: root.searchResult && !root.folder.content ? root.folder.query : ""
-                    size: Theme.row
-                    color: Theme.ink
-                    opacity: root.cut ? 0.6 : 1
-                }
+                sourceComponent: root.searchResult ? searchWords : plainName
+            }
+            Component {
+                id: plainName
                 Txt {
-                    visible: root.searchResult
-                    width: parent.width
-                    text: root.value("where")
-                    size: Theme.small
-                    color: Theme.ink2
+                    text: root.name
+                    size: root.compact ? Theme.body : Theme.row
+                    opacity: root.cut ? 0.6 : 1
                     elide: Text.ElideMiddle
                 }
-                MatchText {
-                    visible: root.searchResult && root.folder.content && root.snippet.length > 0
-                    width: parent.width
-                    value: I18n.tr("Line %1", Fmt.num(root.model.line, 0)) + " · " + root.snippet
-                    query: root.folder.query
-                    literal: true
-                    selected: root.chosen
-                    elideMode: Text.ElideRight
-                    size: Theme.small
-                    color: Theme.ink2
+            }
+            Component {
+                id: searchWords
+                Column {
+                    spacing: root.compact ? 0 : Theme.dp(2)
+                    MatchText {
+                        width: parent.width
+                        value: root.name
+                        selected: root.chosen
+                        query: root.folder.content ? "" : root.folder.query
+                        size: root.compact ? Theme.body : Theme.row
+                        opacity: root.cut ? 0.6 : 1
+                    }
+                    Txt {
+                        width: parent.width
+                        text: root.value("where")
+                        size: root.compact ? Theme.caption : Theme.small
+                        color: Theme.ink2
+                        elide: Text.ElideMiddle
+                    }
+                    Loader {
+                        width: parent.width
+                        active: root.folder.content && root.snippet.length > 0
+                        visible: active
+                        sourceComponent: MatchText {
+                            value: I18n.tr("Line %1", Fmt.num(root.model.line, 0)) + " · " + root.snippet
+                            query: root.folder.query
+                            literal: true
+                            selected: root.chosen
+                            elideMode: Text.ElideRight
+                            size: root.compact ? Theme.caption : Theme.small
+                            color: Theme.ink2
+                        }
+                    }
                 }
             }
             Loader {
@@ -155,8 +193,13 @@ Item {
                     anchors.rightMargin: Theme.dp(12)
                     verticalAlignment: Text.AlignVCenter
                     horizontalAlignment: modelData.key === "size" ? Text.AlignRight : Text.AlignLeft
-                    text: modelData.key === "snippet" && root.model.line > 0 ? I18n.tr("Line %1", Fmt.num(root.model.line, 0)) + " · " + root.value("snippet") : root.value(modelData.key)
-                    size: Theme.body
+                    text: {
+                        const key = modelData.key
+                        if ((key === "mtime" || key === "deleted") && (root.compact || width < Theme.dp(144))) return Fmt.whenShort(key === "mtime" ? root.mtime : root.deleted)
+                        if (key === "size" && !root.dir && root.size >= 0 && root.size < 1000 && (root.compact || width < Theme.dp(72))) return Fmt.num(root.size, 0) + " B"
+                        return root.value(key)
+                    }
+                    size: root.compact ? Theme.small : Theme.body
                     color: Theme.ink2
                     font.family: modelData.key === "snippet" ? Theme.mono : Theme.sans
                     font.features: modelData.key === "size" || modelData.key === "mtime" || modelData.key === "deleted" ? { "tnum": 1 } : {}

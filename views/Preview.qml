@@ -40,17 +40,27 @@ Item {
     property var sizing: null
     property string sizeToken: ""
     property int sizeSerial: 0
-    readonly property var measured: root.many ? root.list.filter(e => e.dir).length > 0 ? root.list.map(e => e.path) : [] : root.list.length === 1 && root.list[0].dir ? [root.list[0].path] : []
-    onMeasuredChanged: sizeTimer.restart()
+    readonly property string sizeOwner: Math.random().toString(36).slice(2)
+    readonly property bool provisional: root.folder?.mode === "search" && root.folder.searching && root.folder.autoSearchSelection
+    readonly property var measured: root.provisional ? [] : root.many ? root.list.some(e => e.dir) ? root.list.map(e => e.path) : [] : root.list.length === 1 && root.list[0].dir ? [root.list[0].path] : []
+    readonly property string measuredKey: JSON.stringify(root.measured)
+    function cancelSize(): void {
+        sizeTimer.stop()
+        if (root.sizeToken.length > 0) Core.call("cancel", { token: root.sizeToken })
+        root.sizeToken = ""
+        root.sizing = null
+    }
+    onMeasuredKeyChanged: {
+        root.cancelSize()
+        if (root.measured.length > 0) sizeTimer.restart()
+    }
+    Component.onDestruction: root.cancelSize()
     Timer {
         id: sizeTimer
         interval: 280
         onTriggered: {
-            if (root.sizeToken.length > 0) Core.call("cancel", { token: root.sizeToken })
-            root.sizing = null
-            root.sizeToken = ""
-            if (root.measured.length === 0) return
-            root.sizeToken = "aside-" + (++root.sizeSerial)
+            if (root.measured.length === 0 || !root.folder) return
+            root.sizeToken = "aside-" + root.sizeOwner + "-" + (++root.sizeSerial)
             Core.call("dirsize", { token: root.sizeToken, paths: root.measured })
         }
     }
@@ -60,7 +70,7 @@ Item {
             const s = Fmt.size(root.sizing.size) + " · " + Fmt.items(root.sizing.files + root.sizing.dirs)
             return root.sizing.done ? s : s + "…"
         }
-        return root.measured.length > 0 ? I18n.tr("Measuring…") : Fmt.size(root.total)
+        return root.provisional && root.entry?.dir ? "—" : root.measured.length > 0 ? I18n.tr("Measuring…") : Fmt.size(root.total)
     }
 
     // ---- what is said about the file
