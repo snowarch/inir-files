@@ -12,6 +12,8 @@ FocusScope {
     property alias folder: folder
     readonly property bool active: root.browser.activePane === root
     property string viewMode: Prefs.get("view")
+    property string searchViewMode: "list"
+    readonly property string displayMode: folder.mode === "search" ? root.searchViewMode : root.viewMode
     property bool filterOpen: false
     function openFilter(): void {
         if (folder.mode === "start" || folder.mode === "search") return
@@ -24,6 +26,10 @@ FocusScope {
         root.forceActiveFocus()
     }
     function setViewMode(mode: string): void {
+        if (folder.mode === "search") {
+            root.searchViewMode = mode === "columns" ? "list" : mode
+            return
+        }
         root.viewMode = mode
         Prefs.set("view", mode)
         if (folder.mode === "folder" && folder.path.length > 0) {
@@ -38,7 +44,7 @@ FocusScope {
     // Each pane holds its own zoom (seeded from Prefs on creation) so Ctrl+Scroll never re-layouts other windows or hidden tabs.
     property int zoom: 3
     property int listZoom: 1
-    readonly property bool gridZoomMode: root.viewMode === "grid" || root.viewMode === "gallery"
+    readonly property bool gridZoomMode: root.displayMode === "grid" || root.displayMode === "gallery"
     Component.onCompleted: {
         root.zoom = Math.max(1, Math.min(7, Number(Prefs.get("zoom"))))
         root.listZoom = Math.max(0, Math.min(2, Number(Prefs.get("listZoom"))))
@@ -63,6 +69,7 @@ FocusScope {
     readonly property bool sideways: loader.item?.sideways ?? false
     property bool dropHover: false
     property int narrowOnRelease: -1
+    property string pressedPath: ""
     // A finger hold opened a menu: the lift that ends it does nothing more.
     property bool held: false
     property string typed: ""
@@ -115,14 +122,14 @@ FocusScope {
             }
             // A new place arrives with a short fade, so the eye reads the swap as one step. Columns keep the columns
             // that stay, so they do not fade.
-            if (Theme.motion && root.viewMode !== "columns") arrive.restart()
+            if (Theme.motion && root.displayMode !== "columns") arrive.restart()
             root.pendingScroll = true
         }
         onApplied: {
             if (!root.pendingScroll) return
             root.pendingScroll = false
             const place = folder.place
-            const y = root.memo[place]
+            const y = folder.mode === "search" ? undefined : root.memo[place]
             const idx = folder.current
             Qt.callLater(() => {
                 if (!root || folder.place !== place) return
@@ -142,6 +149,8 @@ FocusScope {
         root.held = false
         const f = folder
         const path = f.all[i]?.path ?? ""
+        root.pressedPath = path
+        if (!path) return
         const ctrl = (mouse.modifiers & Qt.ControlModifier) !== 0
         const shift = (mouse.modifiers & Qt.ShiftModifier) !== 0
         root.narrowOnRelease = -1
@@ -174,6 +183,9 @@ FocusScope {
     }
     function releaseItem(i: int, mouse: var): void {
         if (root.held) { root.held = false; return }
+        const same = root.pressedPath.length > 0 && root.pressedPath === folder.all[i]?.path
+        root.pressedPath = ""
+        if (!same) { root.narrowOnRelease = -1; return }
         const plain = mouse.button === Qt.LeftButton && (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) === 0
         if (plain && root.narrowOnRelease === i && folder.selCount > 1) folder.only(i)
         root.narrowOnRelease = -1
@@ -190,7 +202,8 @@ FocusScope {
         root.browser.actions.open(root, list)
     }
     function openSelection(inTabs: bool): void {
-        const list = folder.chosen()
+        const chosen = folder.chosen()
+        const list = chosen.length === 0 && folder.currentEntry ? [folder.currentEntry] : chosen
         if (list.length === 0) return
         if (inTabs) {
             for (const e of list) if (e.dir) root.browser.newTab(e.path)
@@ -328,10 +341,10 @@ FocusScope {
         anchors.fill: parent
         focus: true
         active: root.viewAwake
-        sourceComponent: folder.mode === "start" ? homeView : root.viewMode === "list" ? listView : root.viewMode === "columns" ? columnsView : root.viewMode === "gallery" ? galleryView : gridView
+        sourceComponent: folder.mode === "start" ? homeView : root.displayMode === "list" ? listView : root.displayMode === "columns" ? columnsView : root.displayMode === "gallery" ? galleryView : gridView
         onLoaded: {
             const place = folder.place
-            const y = root.memo[place]
+            const y = folder.mode === "search" ? undefined : root.memo[place]
             const idx = folder.current
             Qt.callLater(() => {
                 if (!root || folder.place !== place) return
@@ -370,13 +383,13 @@ FocusScope {
         if (f.error.length > 0) return "error"
         if (f.loading || f.model.count > 0) return ""
         if (f.mode !== "search" && f.filterText.trim().length > 0) return "infilter"
-        if (f.mode === "search") return f.searching ? "searching" : f.found.length > 0 ? "filtered" : (f.query.length > 0 ? "nothing" : "")
+        if (f.mode === "search") return f.searching ? "searching" : f.searchError ? "searcherror" : f.searchStopped ? "stopped" : f.searchSkipped ? "partial" : f.hasSearchFilters || f.found.length > 0 ? "filtered" : f.query.length > 0 ? "nothing" : ""
         return f.mode
     }
     Item {
         anchors.fill: parent
-        anchors.topMargin: root.viewMode === "list" ? Theme.dp(32) : 0
-        visible: root.blank.length > 0 && root.viewMode !== "columns"
+        anchors.topMargin: root.displayMode === "list" ? Theme.dp(32) : 0
+        visible: root.blank.length > 0 && root.displayMode !== "columns"
         opacity: visible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
         Column {
@@ -392,7 +405,7 @@ FocusScope {
                 Glyph {
                     anchors.centerIn: parent
                     visible: root.blank !== "searching"
-                    name: ({ error: folder.error === "denied" ? "lock" : "error", searching: "search", nothing: "search_off", filtered: "filter_alt_off", infilter: "filter_list_off", trash: "delete", recent: "schedule", folder: "folder_open" })[root.blank] ?? "folder_open"
+                    name: ({ error: folder.error === "denied" ? "lock" : "error", searching: "search", searcherror: "error", partial: "error", stopped: "search_off", nothing: "search_off", filtered: "filter_alt_off", infilter: "filter_list_off", trash: "delete", recent: "schedule", folder: "folder_open" })[root.blank] ?? "folder_open"
                     size: Theme.dp(34)
                     color: Theme.ink3
                 }
@@ -415,9 +428,12 @@ FocusScope {
                     switch (root.blank) {
                     case "error": return folder.error === "denied" ? I18n.tr("No permission to open this folder") : folder.error === "missing" ? I18n.tr("This folder no longer exists") : I18n.tr("This place could not be read")
                     case "searching": return I18n.tr("Searching")
+                    case "searcherror": return I18n.tr("Search could not finish")
+                    case "partial": return I18n.tr("Search incomplete")
+                    case "stopped": return I18n.tr("Search stopped")
                     case "nothing": return I18n.tr("Nothing matches “%1”", folder.query)
                     case "infilter": return I18n.tr("Nothing matches “%1”", folder.filterText.trim())
-                    case "filtered": return I18n.tr("Nothing of this kind")
+                    case "filtered": return I18n.tr("No results with these filters")
                     case "trash": return I18n.tr("The trash is empty")
                     case "recent": return I18n.tr("No recent files")
                     }
@@ -432,10 +448,13 @@ FocusScope {
                 text: {
                     switch (root.blank) {
                     case "error": return folder.error === "denied" || folder.error === "missing" ? Fmt.pretty(folder.path) : Errors.text(folder.error)
-                    case "searching": return I18n.tr("%1 items checked", Fmt.num(folder.scanned, 0))
-                    case "nothing": return folder.content ? I18n.tr("No file below %1 holds this text.", Fmt.pretty(folder.searchRoot)) : I18n.tr("No name below %1 holds these words. Try the text inside files.", Fmt.pretty(folder.searchRoot))
+                    case "searching": return folder.content ? I18n.tr("Looking for matching text…") : I18n.tr("%1 items checked", Fmt.num(folder.scanned, 0))
+                    case "searcherror": return Errors.text(folder.searchError)
+                    case "partial": return I18n.tr("Some locations could not be read.")
+                    case "stopped": return I18n.tr("Run the search again or change your query.")
+                    case "nothing": return I18n.tr("Try a different query or change the search scope.")
                     case "infilter": return I18n.n("%1 item hidden by filter.", "%1 items hidden by filter.", folder.rawAll.length)
-                    case "filtered": return I18n.n("%1 result of another kind.", "%1 results of other kinds.", folder.found.length)
+                    case "filtered": return I18n.tr("Try clearing the filters or changing your query.")
                     case "trash": return I18n.tr("What you delete waits here until you empty it.")
                     case "recent": return I18n.tr("Files you open in your apps show up here.")
                     }
@@ -465,10 +484,16 @@ FocusScope {
                     onClicked: folder.content = true
                 }
                 Pill {
-                    visible: root.blank === "filtered"
-                    text: I18n.tr("Show all kinds")
+                    visible: root.blank === "searcherror" || root.blank === "stopped" || root.blank === "partial"
+                    text: I18n.tr("Search again")
+                    glyph: "refresh"
+                    onClicked: folder.runSearch()
+                }
+                Pill {
+                    text: I18n.tr("Clear filters")
                     glyph: "filter_alt_off"
-                    onClicked: folder.filterKind("")
+                    visible: root.blank === "filtered" && folder.hasSearchFilters
+                    onClicked: folder.clearSearchFilters()
                 }
                 Pill {
                     visible: root.blank === "infilter"

@@ -40,10 +40,12 @@ Item {
     property bool desc: Prefs.get("desc")
     property bool dirsFirst: Prefs.get("dirsFirst")
     property bool showHidden: Prefs.get("hidden")
-    onSortKeyChanged: root.reload()
-    onDescChanged: root.reload()
-    onDirsFirstChanged: root.reload()
-    onShowHiddenChanged: root.reload()
+    onSortKeyChanged: if (root.mode !== "search") reloadDelay.restart()
+    onDescChanged: if (root.mode !== "search") reloadDelay.restart()
+    onDirsFirstChanged: if (root.mode !== "search") reloadDelay.restart()
+    onShowHiddenChanged: { if (root.mode === "search") root.runSearch(); else reloadDelay.restart() }
+    // A single sort action may change both the key and direction; do not read the same directory twice.
+    Timer { id: reloadDelay; interval: 40; onTriggered: if (root.mode !== "search") root.reload() }
 
     property var back: []
     property var forward: []
@@ -57,7 +59,16 @@ Item {
 
     property string query: ""
     property string searchRoot: ""
+    property string searchOrigin: ""
+    property bool recursive: true
     property bool content: false
+    property string searchSortKey: "relevance"
+    property bool searchDesc: false
+    property bool searchLimited: false
+    property int searchSkipped: 0
+    property bool searchStopped: false
+    property string searchError: ""
+    property bool selectSearchFirst: false
     property bool searching: false
     property int scanned: 0
     property string token: ""
@@ -65,6 +76,9 @@ Item {
     property var found: []
     property var kindCounts: ({})
     property string kindFilter: ""
+    // 0: any date, -1: since local midnight, >0: rolling days.
+    property int dateFilter: 0
+    readonly property bool hasSearchFilters: root.kindFilter.length > 0 || root.dateFilter !== 0
 
     // The core reports changes in the place on screen.
     readonly property string watched: root.mode === "folder" ? root.path : root.mode === "trash" ? (Core.places.trashDir ?? "") : ""
@@ -74,6 +88,7 @@ Item {
     Component.onDestruction: {
         Core.dropWatch(root.held)
         Core.call("cancel", { token: "counts:" + root.paneId })
+        if (root.token.length > 0) Core.call("cancel", { token: root.token })
     }
 
     signal reset()
@@ -85,7 +100,7 @@ Item {
 
     readonly property var blank: ({ name: "", path: "", dir: false, link: false, size: 0, mtime: 0, mime: "", kind: "file", icon: "",
         generic: "", hidden: false, exec: false, mode: 0, uid: 0, items: -1, thumb: false, target: "", broken: false, role: "",
-        origin: "", deleted: 0, snippet: "", line: 0, comment: "", appIcon: "", remote: false })
+        origin: "", deleted: 0, snippet: "", line: 0, score: 0, comment: "", appIcon: "", remote: false })
     // Every row carries every role the views read. The core sends no nulls, so a plain copy over the blank does.
     function rows(list: var): var {
         const b = root.blank
@@ -117,15 +132,18 @@ Item {
     // out arrives as false, and every plain go() then forgot where it came from.
     function go(target: string, remember: var): void {
         const norm = root.normalize(target)
-        if (remember !== false && norm !== root.place) {
-            root.back = root.back.concat([root.place]).slice(-80)
+        const from = root.mode === "search" ? root.searchOrigin || root.place : root.place
+        if (remember !== false && norm !== from) {
+            root.back = root.back.concat([from]).slice(-80)
             root.forward = []
         }
         root.enter(norm)
     }
     function enter(target: string): void {
+        reloadDelay.stop()
         const norm = root.normalize(target)
         const serial = ++root.loadSerial
+        Core.call("cancel", { token: "counts:" + root.paneId })
         root.loadedPlace = ""
         if (root.mode === "search") root.stopSearch(false)
         if (norm === "trash:" || norm === "recent:" || norm === "start:") {
@@ -179,7 +197,7 @@ Item {
         root.focusPath = root.mode === "folder" ? root.childToward(root.path, to) : ""
         root.enter(to)
     }
-    function goBack(): void { root.travel(-1) }
+    function goBack(): void { if (root.mode === "search") root.stopSearch(true); else root.travel(-1) }
     function goForward(): void { root.travel(1) }
     // The entry of folder `top` on the way down to `path`, or "" when `path` is not under it.
     function childToward(path: string, top: string): string {
@@ -187,6 +205,7 @@ Item {
         return path.startsWith(t) && path.length > t.length ? t + path.slice(t.length).split("/")[0] : ""
     }
     function goUp(): void {
+        if (root.mode === "search") { root.stopSearch(true); return }
         if (root.mode !== "folder" || root.path === "/") return
         root.focusPath = root.path
         root.go(Fmt.parent(root.path))
@@ -194,6 +213,7 @@ Item {
 
     // ---- reading
     function load(keep: bool): void {
+        reloadDelay.stop()
         const serial = ++root.loadSerial
         const reqPath = root.path
         const reqHidden = root.showHidden
@@ -218,7 +238,8 @@ Item {
         else Core.call("list", { path: reqPath, hidden: reqHidden, sort: reqSort, desc: reqDesc, dirsFirst: reqDirsFirst, counts: !reqAdmin && Prefs.get("counts"), pane: root.paneId, admin: reqAdmin }, done)
     }
     function reload(): void {
-        if (root.mode !== "search") root.load(root.loadedPlace === root.place)
+        if (root.mode === "search") root.runSearch()
+        else root.load(root.loadedPlace === root.place)
     }
 
     function apply(serial: int, r: var, keep: bool): void {
@@ -265,6 +286,8 @@ Item {
             list = root.filterList(list, root.filterText)
         // Only merge in-place when updating the SAME already-loaded folder and the model count is in sync.
         const canMerge = keep && root.loadedPlace === root.place && entries.count === root.all.length
+        const currentPath = root.all[root.current]?.path ?? ""
+        const anchorPath = root.all[root.anchor]?.path ?? ""
         if (canMerge) root.merge(list)
         else {
             root.all = list
@@ -274,6 +297,9 @@ Item {
             root.loadedPlace = root.place
             root.reset()
         }
+        // Keep keyboard focus and the Shift-selection anchor on the same file, not its former row index.
+        root.current = root.indexOf(currentPath)
+        root.anchor = root.indexOf(anchorPath)
         // What was selected and still exists stays selected.
         let n = 0
         for (const p in root.selected) {
@@ -354,14 +380,14 @@ Item {
             else if (root.mode === "trash" && paths.some(p => p.indexOf("/Trash/") >= 0)) root.load(true)
         }
         function onSearchBatch(b) {
-            if (b.token !== root.token) return
+            if (root.mode !== "search" || !root.token || b.token !== root.token) return
             const list = root.rows(b.entries)
             if (list.length > 0) {
                 root.found = root.found.concat(list)
                 const counts = Object.assign({}, root.kindCounts)
                 for (const e of list) { const g = root.groupOf(e); counts[g] = (counts[g] ?? 0) + 1 }
                 root.kindCounts = counts
-                const shown = root.kindFilter.length > 0 ? list.filter(root.fits) : list
+                const shown = list.filter(root.fits)
                 if (shown.length > 0) {
                     const start = root.all.length
                     root.all = root.all.concat(shown)
@@ -370,10 +396,25 @@ Item {
                 }
             }
             root.scanned = b.scanned ?? root.scanned
-            if (b.done) root.searching = false
-            if (b.error) Toast.fail(Errors.text(b.error))
+            if (b.done) {
+                root.searching = false
+                root.searchLimited = b.limited === true
+                root.searchSkipped = b.skipped ?? 0
+                root.searchError = b.error ?? ""
+                root.token = ""
+                root.sortSearch()
+            }
+            if (root.selectSearchFirst && root.all.length > 0) {
+                root.selectSearchFirst = false
+                root.only(0)
+            }
         }
-        function onReadyChanged() { if (Core.ready && root.error === "core") root.load(false) }
+        function onReadyChanged() {
+            if (!Core.ready && root.mode === "search" && root.searching) {
+                root.cancelSearch()
+                root.searchError = "core"
+            } else if (Core.ready && root.error === "core") root.load(false)
+        }
         function onAdminActiveChanged() {
             if (!Core.adminActive && root.admin) {
                 root.admin = false
@@ -424,29 +465,53 @@ Item {
         root.reindex()
         root.clearSel()
         root.current = next.length > 0 && root.filterText.trim().length > 0 ? 0 : -1
+        root.anchor = root.current
         root.reset()
         root.applied()
     }
     onFilterTextChanged: root.refreshFilter()
-    onPortalFilterChanged: root.refreshFilter()
+    onPortalFilterChanged: { if (root.mode === "search") root.applySearchFilter(); else root.refreshFilter() }
 
     // ---- search below the folder on screen
-    function search(text: string): void {
-        if (text.trim().length === 0) {
+    Timer { id: searchDelay; interval: 220; onTriggered: root.launchSearch() }
+    function search(text: string, immediate: var): void {
+        const q = text.trim()
+        if (q.length === 0) {
             if (root.mode === "search") root.stopSearch(true)
             return
         }
+        if (root.mode === "search" && root.query === q) {
+            if (immediate === true && searchDelay.running) root.launchSearch()
+            return
+        }
         if (root.mode !== "search") {
+            reloadDelay.stop()
+            Core.call("cancel", { token: "counts:" + root.paneId })
+            root.searchOrigin = root.place
             root.searchRoot = root.mode === "folder" ? root.path : Core.home
+            root.searchSortKey = "relevance"
+            root.searchDesc = false
             root.mode = "search"
             root.syncPlace()
         }
-        root.query = text
-        root.runSearch()
+        root.query = q
+        root.runSearch(immediate === false)
     }
-    function runSearch(): void {
-        ++root.loadSerial
+    function cancelSearch(): void {
+        searchDelay.stop()
         if (root.token.length > 0) Core.call("cancel", { token: root.token })
+        root.token = ""
+        root.searching = false
+        root.selectSearchFirst = false
+    }
+    function pauseSearch(): void {
+        root.cancelSearch()
+        root.searchStopped = true
+        root.sortSearch()
+    }
+    function runSearch(defer: var): void {
+        ++root.loadSerial
+        root.cancelSearch()
         root.token = "search-" + Math.random().toString(36).slice(2)
         root.clearSel()
         root.current = -1
@@ -455,26 +520,102 @@ Item {
         root.kindCounts = ({})
         root.clearListing()
         root.loadedPlace = root.place
-        root.reset()
         root.scanned = 0
+        root.searchLimited = false
+        root.searchSkipped = 0
+        root.searchStopped = false
+        root.searchError = ""
         root.searching = true
         root.loading = false
         root.error = ""
-        Core.call("search", { token: root.token, root: root.searchRoot, query: root.query, hidden: root.showHidden, content: root.content })
+        root.reset()
+        root.applied()
+        if (defer === true) searchDelay.restart()
+        else root.launchSearch()
+    }
+    function launchSearch(): void {
+        searchDelay.stop()
+        if (root.mode !== "search" || !root.searching || !root.token) return
+        const token = root.token
+        const now = new Date()
+        const after = root.dateFilter === 0 ? 0 : root.dateFilter < 0 ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() : now.getTime() - root.dateFilter * 86400000
+        Core.call("search", { token: token, root: root.searchRoot, query: root.query, hidden: root.showHidden,
+            content: root.content, recursive: root.recursive, kind: root.kindFilter, modifiedAfter: after }, r => {
+            if (!root || root.token !== token || r.ok) return
+            root.cancelSearch()
+            root.searchError = r.error
+        })
     }
     function stopSearch(back: bool): void {
         if (back) {
-            root.enter(root.searchRoot)
+            root.enter(root.searchOrigin || root.searchRoot)
             return
         }
-        if (root.token.length > 0) Core.call("cancel", { token: root.token })
-        root.token = ""
-        root.searching = false
+        root.cancelSearch()
         root.found = []
         root.kindCounts = ({})
         root.kindFilter = ""
+        root.dateFilter = 0
     }
     onContentChanged: if (root.mode === "search") root.runSearch()
+    onRecursiveChanged: if (root.mode === "search") root.runSearch()
+
+    // Search sorting is per pane and does not modify folder preferences.
+    // Keep streaming rows stable while crawling; finalize a globally ordered list once.
+    function sortSearch(): void {
+        if (root.mode !== "search") return
+        const key = root.searchSortKey
+        const sign = root.searchDesc ? -1 : 1
+        const currentPath = root.all[root.current]?.path ?? ""
+        const anchorPath = root.all[root.anchor]?.path ?? ""
+        const keys = Object.create(null)
+        const parts = s => keys[s] ?? (keys[s] = root.foldStr(s).match(/\d+|[^\d]+/g) ?? [])
+        const collate = (a, b) => {
+            const aa = parts(a), bb = parts(b)
+            for (let i = 0; i < Math.min(aa.length, bb.length); i++) {
+                let x = aa[i], y = bb[i]
+                if (/^\d/.test(x) && /^\d/.test(y)) {
+                    const nx = x.replace(/^0+/, ""), ny = y.replace(/^0+/, "")
+                    const n = nx.length - ny.length || nx.localeCompare(ny) || y.length - x.length
+                    if (n) return n
+                } else {
+                    const n = x.localeCompare(y)
+                    if (n) return n
+                }
+            }
+            return aa.length - bb.length || a.localeCompare(b)
+        }
+        const compare = (a, b) => {
+            let cmp = 0
+            switch (key) {
+            case "relevance":
+                cmp = a.score - b.score || a.path.split("/").length - b.path.split("/").length
+                break
+            case "mtime": cmp = a.mtime - b.mtime; break
+            case "size": cmp = a.size - b.size; break
+            case "kind": cmp = collate(a.kind, b.kind); break
+            case "ext": cmp = collate(a.name.split(".").pop(), b.name.split(".").pop()); break
+            }
+            return sign * (cmp || collate(a.name, b.name) || collate(a.path, b.path))
+        }
+        const sorted = root.found.slice().sort(compare)
+        root.found = sorted
+        const next = sorted.filter(root.fits)
+        if (next.length === root.all.length && next.every((e, i) => e.path === root.all[i].path)) return
+        root.all = next
+        entries.clear()
+        root.appendRows(next, 0)
+        root.reindex()
+        root.current = root.indexOf(currentPath)
+        root.anchor = root.indexOf(anchorPath)
+        root.selRev++
+        if (root.current >= 0) root.revealed(root.current)
+    }
+    function setSearchSort(key: string, desc: bool): void {
+        root.searchSortKey = key
+        root.searchDesc = desc
+        root.sortSearch()
+    }
 
     // The kind a result counts under in the search's filter.
     function groupOf(e: var): string {
@@ -482,19 +623,27 @@ Item {
         return ({ document: "document", pdf: "document", text: "document", image: "image", video: "video", audio: "audio",
             archive: "archive", disk: "archive", code: "code", executable: "code" })[e.kind] ?? "other"
     }
-    function fits(e: var): bool { return root.kindFilter.length === 0 || root.groupOf(e) === root.kindFilter }
-    function filterKind(kind: string): void {
-        if (root.kindFilter === kind) return
+    function fits(e: var): bool { return root.matchesPortal(e, root.portalFilter) }
+    function setSearchFilters(kind: string, days: int): void {
+        if (root.kindFilter === kind && root.dateFilter === days) return
         root.kindFilter = kind
-        if (root.mode !== "search") return
+        root.dateFilter = days
+        if (root.mode === "search") root.runSearch()
+    }
+    function filterKind(kind: string): void { root.setSearchFilters(kind, root.dateFilter) }
+    function filterDate(days: int): void { root.setSearchFilters(root.kindFilter, days) }
+    function clearSearchFilters(): void { root.setSearchFilters("", 0) }
+    function applySearchFilter(): void {
         root.clearSel()
         root.current = -1
+        root.anchor = -1
         const next = root.found.filter(root.fits)
         root.all = next
         entries.clear()
         root.appendRows(next, 0)
         root.reindex()
         root.reset()
+        root.applied()
     }
 
     // ---- choosing
@@ -505,6 +654,7 @@ Item {
         root.selRev++
     }
     function only(i: int): void {
+        if (i < 0 || i >= root.all.length) return
         root.selected = ({})
         root.selCount = 0
         root.add(i)
@@ -529,7 +679,7 @@ Item {
     }
     function range(i: int, additive: bool): void {
         if (!additive) { root.selected = ({}); root.selCount = 0 }
-        const a = root.anchor >= 0 ? root.anchor : i
+        const a = root.anchor >= 0 && root.anchor < root.all.length ? root.anchor : i
         for (let k = Math.min(a, i); k <= Math.max(a, i); k++) root.add(k)
         root.current = i
         root.selRev++
@@ -568,6 +718,10 @@ Item {
     // What an action works on: the chosen ones, or the one under the pointer when it is not among them.
     function chosen(): var {
         void root.selRev
+        // Sparse selections need not scan a directory containing tens of thousands of rows.
+        if (root.selCount < root.all.length / 4) {
+            return Object.keys(root.selected).map(p => root.indexOf(p)).filter(i => i >= 0).sort((a, b) => a - b).map(i => root.all[i])
+        }
         return root.all.filter(e => root.selected[e.path])
     }
     function chosenPaths(): var { return root.chosen().map(e => e.path) }

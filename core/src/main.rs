@@ -102,15 +102,29 @@ fn reply(ctx: &Ctx, id: &Value, res: Result<Value, String>) {
     ctx.out.send(&v);
 }
 
-fn streamed(ctx: &Arc<Ctx>, op: &str, req: &Value) {
-    let token = req["token"].as_str().unwrap_or(op).to_string();
-    let flag = ctx.token(&token);
+fn streamed(ctx: &Arc<Ctx>, op: &str, req: &Value, token: String, flag: Arc<AtomicBool>) {
     match op {
         "search" => search::search(ctx, req, flag.clone()),
         "dirsize" => info::dirsize(ctx, &token, paths(&req["paths"]), flag.clone()),
         "space_map" => info::space_map(ctx, &token, PathBuf::from(req["path"].as_str().unwrap_or("")), flag.clone()),
         "checksum" => info::checksum(ctx, &token, &PathBuf::from(req["path"].as_str().unwrap_or("")), req["algo"].as_str().unwrap_or("sha256"), flag.clone()),
         _ => {}
+    }
+    ctx.release(&token, &flag);
+}
+
+// The count generation is registered before handing the list to a worker. A slower old list must
+// not start a new count after a later navigation/cancel has already invalidated it.
+fn handle_list(ctx: &Arc<Ctx>, req: Value, token: String, flag: Arc<AtomicBool>) {
+    let id = req["id"].clone();
+    match list::list(ctx, &req) {
+        Ok((v, counts)) => {
+            reply(ctx, &id, Ok(v));
+            if let Some(c) = counts {
+                if !flag.load(Ordering::Relaxed) { c.run(ctx, &flag); }
+            }
+        }
+        Err(e) => reply(ctx, &id, Err(e)),
     }
     ctx.release(&token, &flag);
 }
@@ -142,16 +156,6 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
         "localsend_decline" => ctx.localsend.respond_offer(req["sessionId"].as_str().unwrap_or(""), false, None),
         "localsend_cancel" => ctx.localsend.cancel_transfer(req["id"].as_str().unwrap_or("")),
         "ping" => Ok(json!({})),
-        "list" => match list::list(ctx, &req) {
-            Ok((v, counts)) => {
-                reply(ctx, &id, Ok(v));
-                if let Some(c) = counts {
-                    c.spawn(ctx);
-                }
-                return;
-            }
-            Err(e) => Err(e),
-        },
         "stat" => Ok(json!({"entries": list::stat_many(ctx, &paths(&req["paths"]))})),
         "info" => info::info(ctx, &path),
         "text" => Ok(info::text_head(&path, req["limit"].as_u64().unwrap_or(262144) as usize)),
@@ -183,14 +187,16 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
             Ok(json!({}))
         }
         "search" | "dirsize" | "space_map" | "checksum" => {
+            // Register in stdin order, before a following cancel can be read.
+            let token = req["token"].as_str().unwrap_or(&op).to_string();
+            let flag = ctx.token(&token);
             reply(ctx, &id, Ok(json!({})));
-            streamed(ctx, &op, &req);
+            let ctx = ctx.clone();
+            std::thread::spawn(move || streamed(&ctx, &op, &req, token, flag));
             return;
         }
         "cancel" => {
-            if let Some(f) = ctx.cancels.lock().unwrap().get(req["token"].as_str().unwrap_or("")) {
-                f.store(true, Ordering::Relaxed);
-            }
+            ctx.cancel(req["token"].as_str().unwrap_or(""));
             Ok(json!({}))
         }
         "copy" | "move" | "duplicate" | "link" | "trash" | "delete" | "restore" | "untrash" | "purge" | "emptytrash" | "extract" | "compress" | "movepairs" => jobs::start(ctx.clone(), &op, &req),
@@ -288,9 +294,14 @@ fn main() {
                 let is_admin = req["admin"].as_bool() == Some(true) || req["job"].as_u64().unwrap_or(0) >= admin::ADMIN_JOB_BASE;
                 let fast = !is_admin && matches!(
                     req["op"].as_str().unwrap_or(""),
-                    "ping" | "thumb" | "thumbs_clear" | "cancel" | "job_cancel" | "job_answer" | "chooser_reply" | "admin_status"
+                    "ping" | "thumb" | "thumbs_clear" | "cancel" | "job_cancel" | "job_answer" | "chooser_reply" | "admin_status" | "search" | "dirsize" | "space_map" | "checksum"
                 );
-                if fast {
+                if !is_admin && req["op"] == "list" {
+                    let token = format!("counts:{}", req["pane"].as_str().unwrap_or("default"));
+                    let flag = ctx.token(&token);
+                    let ctx = ctx.clone();
+                    std::thread::spawn(move || handle_list(&ctx, req, token, flag));
+                } else if fast {
                     handle(&ctx, req);
                 } else {
                     let ctx = ctx.clone();

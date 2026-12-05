@@ -110,7 +110,7 @@ Measured locally on Linux (x86_64):
 |---|---|
 | `Ctrl+K` / `Ctrl+P` | Command & Jump Palette (`Enter` open, `Ctrl+Enter` new tab, `Alt+Enter` new tiled window) |
 | `Ctrl+/` | Instant in-folder fuzzy filter (zero disk I/O) |
-| `Ctrl+F` | Parallel recursive search by name or file contents (`ripgrep`) |
+| `Ctrl+F` | Search by name, wildcard or file contents (`ripgrep`); choose folder scope, file type, modified date and result order |
 | `Ctrl+Shift+U` | Multi-core Disk Space Analyzer with drill-down and trash |
 | `Ctrl+1` / `2` / `3` / `4` | Grid, List, Miller Columns, full-bleed Gallery (remembered per folder) |
 | `Space` | Full-window Quick Look (`PageDown`/`PageUp` for PDF pages) |
@@ -161,6 +161,8 @@ make dist
 # Run tests & QML check
 make test
 qs check -p shell.qml
+# JSONL integration checks (requires ripgrep and an isolated D-Bus session)
+dbus-run-session -- python3 tests/search_protocol.py
 ```
 
 `make install` installs the launcher (`$(PREFIX)/bin/inir-files`), Rust engine (`$(PREFIX)/libexec/inir-files-core`), QML app (`$(PREFIX)/share/inir-files/`), `.desktop` entry, and D-Bus `org.freedesktop.FileManager1` service with `Exec=` rewritten to `$(BINDIR)/inir-files --service`. Standard `DESTDIR` is supported.
@@ -172,7 +174,7 @@ qs check -p shell.qml
 | `ffmpeg`, `ffprobe` or `ffmpegthumbnailer` | Video thumbnails and stream metadata (including HDR10/HLG/Dolby Vision) |
 | `pdftoppm`, `pdfinfo` (poppler) | PDF page previews and document facts |
 | `magick` (ImageMagick) | AVIF, HEIC, JPEG XL and camera RAW previews |
-| `rg` (ripgrep) | Fast search inside file contents |
+| `rg` (ripgrep) | Fast literal text search in non-binary files up to 50 MB |
 | `7z`, `bsdtar` | Archive inspection, compression (zip, 7z, tar.zst/xz/gz) and extraction |
 | `udisksctl`, `gio` | Disk mounting/ejection and GVfs remote servers |
 | `pkexec` (Polkit) | Open as Administrator elevated file helper |

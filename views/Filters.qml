@@ -2,18 +2,17 @@ import QtQuick
 import qs.services
 import qs.kit
 
-// The bar under the head while a search is open: names or the text inside files, then the kinds found, each a chip
-// with its count. A chip narrows the results to its kind; All shows them again. The place searched sits at the end.
+// Search tools stay reachable in narrow tiles. The scope and progress remain visible even with a selection.
 Item {
     id: root
     required property var browser
     readonly property var folder: root.browser.activePane ? root.browser.activePane.folder : null
     readonly property bool searching: !!root.folder && root.folder.mode === "search"
     readonly property bool shown: !!root.folder && (root.searching || root.browser.head.searchOpen)
-    implicitHeight: Theme.dp(46)
+    implicitHeight: controls.height + summary.height + Theme.dp(18)
 
     readonly property var kinds: [
-        { key: "", text: I18n.tr("All"), glyph: "" },
+        { key: "", text: I18n.tr("All kinds"), glyph: "filter_list" },
         { key: "folder", text: I18n.tr("Folders"), glyph: "folder" },
         { key: "document", text: I18n.tr("Documents"), glyph: "description" },
         { key: "image", text: I18n.tr("Images"), glyph: "image" },
@@ -23,148 +22,126 @@ Item {
         { key: "code", text: I18n.tr("Code"), glyph: "code" },
         { key: "other", text: I18n.tr("Other"), glyph: "draft" }
     ]
+    readonly property var dates: [
+        { key: 0, text: I18n.tr("Any date") },
+        { key: -1, text: I18n.tr("Today") },
+        { key: 7, text: I18n.tr("Last 7 days") },
+        { key: 30, text: I18n.tr("Last 30 days") },
+        { key: 365, text: I18n.tr("Last 365 days") }
+    ]
+    readonly property var date: root.dates.find(d => d.key === root.folder?.dateFilter) ?? root.dates[0]
+    readonly property var kind: root.kinds.find(k => k.key === root.folder?.kindFilter) ?? root.kinds[0]
+    readonly property string scopePath: root.searching ? root.folder.searchRoot : root.folder?.mode === "folder" ? root.folder.path : Core.home
 
-    component Chip: Item {
-        id: chip
-        required property var modelData
-        readonly property string key: chip.modelData.key
-        readonly property int count: !root.folder ? 0 : chip.key === "" ? root.folder.found.length : (root.folder.kindCounts[chip.key] ?? 0)
-        readonly property bool on: !!root.folder && root.folder.kindFilter === chip.key
-        // A kind with nothing found stays away, unless it is the one asked for.
-        visible: root.searching && (chip.on || chip.count > 0)
-        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        width: body.implicitWidth + Theme.dp(chip.modelData.glyph ? 22 : 26)
-        height: Theme.dp(32)
-        Rectangle {
-            anchors.fill: parent
-            radius: height / 2
-            color: chip.on ? Theme.accentPlate : chipMouse.pressed ? Theme.fillPress : chipMouse.containsMouse ? Theme.fill : "transparent"
-            border.width: chip.on ? 0 : 1
-            border.color: Theme.line
-            Behavior on color { ColorAnimation { duration: Theme.fast } }
+    Flow {
+        id: controls
+        x: Theme.dp(12)
+        y: Theme.dp(4)
+        width: Math.max(0, root.width - Theme.dp(24))
+        spacing: Theme.dp(8)
+        Segments {
+            value: root.folder?.content ? "content" : "name"
+            options: [
+                { value: "name", text: I18n.tr("Names"), tip: I18n.tr("Search names") },
+                { value: "content", text: I18n.tr("Contents"), tip: I18n.tr("Search inside files") }
+            ]
+            onChosen: value => { if (root.folder) root.folder.content = value === "content" }
         }
-        Row {
-            id: body
-            anchors.centerIn: parent
-            spacing: Theme.dp(6)
-            Glyph {
-                visible: chip.modelData.glyph.length > 0
-                anchors.verticalCenter: parent.verticalCenter
-                name: chip.modelData.glyph
-                size: Theme.dp(16)
-                fill: chip.on ? 1 : 0
-                color: chip.on ? Theme.accentInk : Theme.ink2
-            }
-            Txt {
-                anchors.verticalCenter: parent.verticalCenter
-                text: chip.modelData.text
-                size: Theme.small
-                strong: chip.on
-                color: chip.on ? Theme.accentInk : Theme.ink
-            }
-            Txt {
-                anchors.verticalCenter: parent.verticalCenter
-                text: Fmt.num(chip.count, 0)
-                size: Theme.small
-                color: chip.on ? Theme.accentInk : Theme.ink3
-                font.features: { "tnum": 1 }
+        Pill {
+            id: scope
+            height: Theme.dp(34)
+            glyph: root.folder?.recursive ? "folder_open" : "folder"
+            text: root.folder?.recursive ? I18n.tr("With subfolders") : I18n.tr("This folder only")
+            onClicked: {
+                const f = root.folder
+                if (!f) return
+                root.browser.menus.openAt([
+                    { text: I18n.tr("This folder only"), glyph: "folder", checked: !f.recursive, run: () => f.recursive = false },
+                    { text: I18n.tr("With subfolders"), glyph: "folder_open", checked: f.recursive, run: () => f.recursive = true }
+                ], scope, true)
             }
         }
-        MouseArea {
-            id: chipMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.folder.filterKind(chip.on ? "" : chip.key)
+        Pill {
+            id: types
+            height: Theme.dp(34)
+            glyph: root.kind.key ? root.kind.glyph : root.date.key ? "event" : "filter_list"
+            text: root.folder?.hasSearchFilters ? [root.kind.key ? root.kind.text : "", root.date.key ? root.date.text : ""].filter(s => s).join(" · ") : I18n.tr("Filters")
+            kind: root.folder?.hasSearchFilters ? "solid" : "quiet"
+            onClicked: {
+                const f = root.folder
+                if (!f) return
+                const options = [{ header: I18n.tr("File type") }].concat(root.kinds.map(k => {
+                    const n = k.key === "" ? f.found.length : (f.kindCounts[k.key] ?? 0)
+                    const showCount = root.searching && (!f.kindFilter || f.kindFilter === k.key)
+                    return { text: showCount ? k.text + " · " + Fmt.num(n, 0) : k.text, glyph: k.glyph,
+                        checked: f.kindFilter === k.key, run: () => f.filterKind(k.key) }
+                }))
+                options.push({ separator: true })
+                options.push({ text: I18n.tr("Modified") + " · " + root.date.text, glyph: "event", sub: root.dates.map(d => ({
+                    text: d.text, checked: f.dateFilter === d.key, run: () => f.filterDate(d.key)
+                })) })
+                if (f.hasSearchFilters) options.push({ text: I18n.tr("Clear filters"), glyph: "filter_alt_off", run: () => f.clearSearchFilters() })
+                root.browser.menus.openAt(options, types, true)
+            }
         }
     }
 
-    Segments {
-        id: what
-        x: Theme.dp(14)
-        anchors.verticalCenter: parent.verticalCenter
-        value: root.folder && root.folder.content ? "content" : "name"
-        options: [
-            { value: "name", text: I18n.tr("Names"), tip: I18n.tr("Search names") },
-            { value: "content", text: I18n.tr("Contents"), tip: I18n.tr("Search inside files") }
-        ]
-        onChosen: value => { if (root.folder) root.folder.content = value === "content" }
-    }
-    Rectangle {
-        id: rule
-        visible: root.searching
-        anchors.left: what.right
-        anchors.leftMargin: Theme.dp(10)
-        anchors.verticalCenter: parent.verticalCenter
-        width: 1
-        height: Theme.dp(20)
-        color: Theme.line
-    }
-    // The chips that do not fit slide under the wheel or the touchpad.
-    Item {
-        id: lane
-        anchors.left: rule.right
-        anchors.leftMargin: Theme.dp(10)
-        anchors.right: scope.visible ? scope.left : parent.right
-        anchors.rightMargin: Theme.dp(12)
-        height: parent.height
-        clip: true
-        property real offset: 0
-        readonly property real room: Math.max(0, chips.width - lane.width)
-        onRoomChanged: lane.offset = Math.min(lane.offset, lane.room)
-        // Under the chips: a chip passes the wheel on, a click stays the chip's.
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.NoButton
-            enabled: lane.room > 0
-            onWheel: wheel => {
-                const px = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.pixelDelta.x
-                const d = px !== 0 ? px : (wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x) / 2
-                lane.offset = Math.max(0, Math.min(lane.room, lane.offset - d))
+    Row {
+        id: summary
+        anchors.top: controls.bottom
+        anchors.topMargin: Theme.dp(8)
+        x: Theme.dp(16)
+        width: Math.max(0, root.width - Theme.dp(32))
+        height: Theme.dp(28)
+        spacing: Theme.dp(8)
+        Glyph {
+            anchors.verticalCenter: parent.verticalCenter
+            name: "folder_open"
+            size: Theme.dp(16)
+            color: Theme.ink2
+        }
+        Txt {
+            id: location
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, summary.width - Theme.dp(24) - (state.visible ? state.width + Theme.dp(8) : 0) - (searchAction.visible ? searchAction.width + Theme.dp(8) : 0))
+            text: I18n.tr("In %1", Fmt.pretty(root.scopePath))
+            elide: Text.ElideMiddle
+            size: Theme.small
+            color: Theme.ink2
+        }
+        Txt {
+            id: state
+            visible: root.searching
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, summary.width * 0.58)
+            elide: Text.ElideRight
+            size: Theme.small
+            color: root.folder?.searchError || root.folder?.searchSkipped || root.folder?.searchLimited ? Theme.warning : Theme.ink2
+            text: {
+                const f = root.folder
+                if (!root.searching || !f) return ""
+                const count = I18n.n("%1 result", "%1 results", f.model.count)
+                if (f.searching) return I18n.tr("Searching · ") + count
+                if (f.searchError) return Errors.text(f.searchError) + " · " + count
+                if (f.searchLimited) return I18n.tr("Result limit reached · %1", count)
+                if (f.searchSkipped) return I18n.tr("Some locations skipped · %1", count)
+                if (f.searchStopped) return I18n.tr("Search stopped") + " · " + count
+                return count
             }
         }
-        Row {
-            id: chips
-            x: -lane.offset
-            height: lane.height
-            spacing: Theme.dp(6)
-            move: Transition { NumberAnimation { properties: "x"; duration: Theme.fast; easing.type: Easing.OutCubic } }
-            Repeater { model: root.kinds; delegate: Chip {} }
+        Act {
+            id: searchAction
+            visible: root.searching
+            anchors.verticalCenter: parent.verticalCenter
+            size: Theme.dp(28)
+            glyphSize: Theme.dp(17)
+            glyph: root.folder?.searching ? "stop_circle" : "refresh"
+            tip: root.folder?.searching ? I18n.tr("Stop search") : I18n.tr("Search again")
+            onClicked: {
+                if (root.folder.searching) root.folder.pauseSearch()
+                else root.folder.runSearch()
+            }
         }
     }
-    // A cut edge fades out, so the chips past it read as more to see, not as missing.
-    Rectangle {
-        visible: lane.offset > 0
-        anchors.left: lane.left
-        width: Theme.dp(28)
-        height: lane.height
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Theme.canvas }
-            GradientStop { position: 1; color: Theme.alpha(Theme.canvas, 0) }
-        }
-    }
-    Rectangle {
-        visible: lane.offset < lane.room
-        anchors.right: lane.right
-        width: Theme.dp(28)
-        height: lane.height
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Theme.alpha(Theme.canvas, 0) }
-            GradientStop { position: 1; color: Theme.canvas }
-        }
-    }
-    Txt {
-        id: scope
-        visible: root.searching && root.width > Theme.dp(720)
-        anchors.right: parent.right
-        anchors.rightMargin: Theme.dp(16)
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, root.width * 0.28)
-        text: root.folder ? I18n.tr("In %1", Fmt.pretty(root.folder.searchRoot)) : ""
-        size: Theme.small
-        color: Theme.ink3
-        elide: Text.ElideMiddle
-    }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
 }

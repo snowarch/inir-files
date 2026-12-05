@@ -32,6 +32,7 @@ Item {
     readonly property bool cut: { void root.pane.browser.actions.clipRev; return root.pane.browser.actions.isCut(root.path) }
     readonly property real nameWidth: root.columns.length > 0 ? root.columns[0].width : root.width
     readonly property bool hovered: hit.containsMouse
+    readonly property bool searchResult: root.folder.mode === "search"
     readonly property bool joinUp: { void root.folder.selRev; const e = root.folder.all[root.index - 1]; return root.chosen && !!e && root.folder.isSel(e.path) }
     readonly property bool joinDown: { void root.folder.selRev; const e = root.folder.all[root.index + 1]; return root.chosen && !!e && root.folder.isSel(e.path) }
     property bool dropping: false
@@ -95,11 +96,23 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.dp(8)
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: root.searchResult ? -Theme.dp(8) : 0
                 text: root.name
                 size: Theme.row
                 color: Theme.ink
                 elide: Text.ElideMiddle
                 opacity: root.cut ? 0.6 : 1
+            }
+            Txt {
+                visible: root.searchResult && !root.renaming
+                anchors.left: label.left
+                anchors.right: label.right
+                anchors.top: label.bottom
+                anchors.topMargin: Theme.dp(1)
+                text: root.value("where")
+                size: Theme.small
+                color: Theme.ink2
+                elide: Text.ElideMiddle
             }
             Loader {
                 active: root.renaming
@@ -127,7 +140,7 @@ Item {
                     anchors.rightMargin: Theme.dp(12)
                     verticalAlignment: Text.AlignVCenter
                     horizontalAlignment: modelData.key === "size" ? Text.AlignRight : Text.AlignLeft
-                    text: root.value(modelData.key)
+                    text: modelData.key === "snippet" && root.model.line > 0 ? I18n.tr("Line %1", Fmt.num(root.model.line, 0)) + " · " + root.value("snippet") : root.value(modelData.key)
                     size: Theme.body
                     color: Theme.ink2
                     font.family: modelData.key === "snippet" ? Theme.mono : Theme.sans
@@ -147,15 +160,15 @@ Item {
         drag.threshold: Theme.dp(8)
         drag.onActiveChanged: { if (drag.active) root.pane.carry(); else { proxy.x = 0; proxy.y = 0 } }
         onPressed: mouse => {
-            // Only the name column takes a press: elsewhere the band starts, as over empty space.
-            if (mouse.x > root.nameWidth || root.renaming) { mouse.accepted = false; return }
+            // Search results are actionable across the whole row; ordinary folders retain band selection from other columns.
+            if ((!root.searchResult && mouse.x > root.nameWidth) || root.renaming) { mouse.accepted = false; return }
             root.pane.pressItem(root.index, mouse, hit)
             if (mouse.button === Qt.LeftButton) root.pane.ready(icon, root.iconSize)
         }
         onReleased: mouse => { if (!drag.active) root.pane.releaseItem(root.index, mouse) }
         onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton && !Prefs.get("singleClick")) root.pane.openItem(root.index, false) }
         onClicked: mouse => { if (mouse.button === Qt.MiddleButton) root.pane.openItem(root.index, true) }
-        Hold { onHeld: at => { if (at.x <= root.nameWidth && !root.renaming) root.pane.holdItem(root.index, at, hit) } }
+        Hold { onHeld: at => { if ((root.searchResult || at.x <= root.nameWidth) && !root.renaming) root.pane.holdItem(root.index, at, hit) } }
     }
 
     // What the press moves past the threshold; the drag itself rides on the pane.

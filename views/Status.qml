@@ -30,7 +30,7 @@ Item {
             return rootDisk && rootDisk.size > 0 ? I18n.tr("%1 free of %2", Fmt.size(rootDisk.free), Fmt.size(rootDisk.size)) : ""
         }
         if (f.mode === "search") {
-            const found = f.kindFilter.length > 0 ? I18n.tr("%1 of %2 results", Fmt.num(count, 0), Fmt.num(f.found.length, 0)) : I18n.n("%1 result", "%1 results", count)
+            const found = I18n.n("%1 result", "%1 results", count)
             return (f.searching ? I18n.tr("Searching · ") : "") + found
         }
         let text = Fmt.items(count)
@@ -59,6 +59,19 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.dp(12)
 
+        Act {
+            visible: root.folder?.mode === "search" && root.folder.selCount === 1
+            anchors.verticalCenter: parent.verticalCenter
+            glyph: "folder_open"
+            tip: I18n.tr("Show in folder")
+            onClicked: {
+                const f = root.folder
+                const entry = f.chosen()[0]
+                if (!entry) return
+                f.focusPath = entry.path
+                f.go(Fmt.parent(entry.path))
+            }
+        }
         Jobs {
             browser: root.browser
             anchors.verticalCenter: parent.verticalCenter
@@ -86,7 +99,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.dp(110)
             height: Theme.dp(24)
-            readonly property bool grid: root.pane && (root.pane.viewMode === "grid" || root.pane.viewMode === "gallery")
+            readonly property bool grid: root.pane && (root.pane.displayMode === "grid" || root.pane.displayMode === "gallery")
             readonly property int lo: zoom.grid ? 1 : 0
             readonly property int hi: zoom.grid ? 7 : 2
             readonly property int value: root.pane ? (zoom.grid ? root.pane.zoom : root.pane.listZoom) : zoom.lo

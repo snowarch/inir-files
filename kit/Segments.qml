@@ -8,6 +8,15 @@ Inset {
     property var options: []      // [{ value, glyph, text, tip }]
     property var value
     signal chosen(var value)
+    activeFocusOnTab: root.enabled && root.visible
+    focused: root.activeFocus
+    function step(direction: int): void {
+        if (root.options.length === 0) return
+        const next = (Math.max(0, root.index) + direction + root.options.length) % root.options.length
+        root.chosen(root.options[next].value)
+    }
+    Keys.onLeftPressed: root.step(-1)
+    Keys.onRightPressed: root.step(1)
     radius: height / 2
     implicitHeight: Theme.dp(34)
     implicitWidth: row.implicitWidth + Theme.dp(6)

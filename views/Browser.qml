@@ -607,7 +607,7 @@ FloatingWindow {
     Key { sequence: "Ctrl+Shift+I"; onActivated: if (root.pane.folder.mode !== "start") root.pane.folder.invertSel() }
     Key { sequence: "Ctrl+H"; always: true; onActivated: Prefs.set("hidden", !Prefs.get("hidden")) }
     Key { sequence: "Ctrl+L"; always: true; onActivated: root.head.editPath() }
-    Key { sequences: [StandardKey.Find]; always: true; onActivated: root.head.focusSearch() }
+    Key { sequence: "Ctrl+F"; always: true; onActivated: root.head.focusSearch() }
     Key { sequence: "Ctrl+T"; always: true; onActivated: root.newTab(root.pane ? root.pane.folder.place : "") }
     Key { sequence: "Ctrl+Shift+D"; always: true; onActivated: root.duplicateTab(root.tabIndex) }
     Key { sequence: "Ctrl+Alt+W"; always: true; onActivated: if (root.tabs.length > 1) root.detachTab(root.tabIndex) }

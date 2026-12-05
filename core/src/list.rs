@@ -167,18 +167,11 @@ pub struct Counts {
     folder: String,
     dirs: Vec<PathBuf>,
     hidden: bool,
-    token: String,
 }
 
 impl Counts {
-    pub fn spawn(self, ctx: &Arc<Ctx>) {
-        let ctx = ctx.clone();
-        let flag = ctx.token(&self.token);
-        let token = self.token;
-        std::thread::spawn(move || {
-            counts(&ctx, &self.folder, self.dirs, self.hidden, &flag);
-            ctx.release(&token, &flag);
-        });
+    pub fn run(self, ctx: &Ctx, flag: &AtomicBool) {
+        counts(ctx, &self.folder, self.dirs, self.hidden, flag);
     }
 }
 
@@ -192,7 +185,17 @@ pub fn list(ctx: &Arc<Ctx>, req: &Value) -> Result<(Value, Option<Counts>), Stri
     let rd = fs::read_dir(&path).map_err(|e| error_code(&e))?;
     let roles = cached_roles();
     let dh = dot_hidden(&path);
-    let names: Vec<PathBuf> = rd.flatten().map(|de| de.path()).collect();
+    // Hidden entries do not need stat, MIME sniffing or thumbnail capability checks when not shown.
+    let mut hidden = 0;
+    let names: Vec<PathBuf> = rd.flatten().filter_map(|de| {
+        let name = de.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') || dh.contains(name.as_ref()) {
+            hidden += 1;
+            if !show_hidden { return None; }
+        }
+        Some(de.path())
+    }).collect();
     let read = |part: &[PathBuf]| part.iter().filter_map(|p| entry(ctx, p, &roles, &dh)).collect::<Vec<_>>();
     let all: Vec<Value> = if names.len() < SPLIT_AT {
         read(&names)
@@ -204,8 +207,7 @@ pub fn list(ctx: &Arc<Ctx>, req: &Value) -> Result<(Value, Option<Counts>), Stri
             parts.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
         })
     };
-    let hidden = all.iter().filter(|v| v["hidden"].as_bool().unwrap_or(false)).count();
-    let mut entries: Vec<Value> = if show_hidden { all } else { all.into_iter().filter(|v| !v["hidden"].as_bool().unwrap_or(false)).collect() };
+    let mut entries = all;
     sort(&mut entries, req["sort"].as_str().unwrap_or("name"), req["desc"].as_bool().unwrap_or(false), req["dirsFirst"].as_bool().unwrap_or(true));
     let (total, free) = util::fs_space(&path).unwrap_or((0, 0));
     let remote = util::is_remote(&path);
@@ -217,17 +219,11 @@ pub fn list(ctx: &Arc<Ctx>, req: &Value) -> Result<(Value, Option<Counts>), Stri
     }
     // Each folder's item count follows, read off the reply's thread: a folder of folders shows at once.
     let mut follow = None;
-    let pane = req["pane"].as_str().unwrap_or("default");
-    let token = format!("counts:{pane}");
     if !remote && req["counts"].as_bool().unwrap_or(true) {
         let dirs: Vec<PathBuf> = entries.iter().filter(|e| e["dir"].as_bool().unwrap_or(false)).map(|e| PathBuf::from(e["path"].as_str().unwrap_or(""))).collect();
         if !dirs.is_empty() {
-            follow = Some(Counts { folder: path.to_string_lossy().into_owned(), dirs, hidden: show_hidden, token });
-        } else {
-            ctx.cancel(&token);
+            follow = Some(Counts { folder: path.to_string_lossy().into_owned(), dirs, hidden: show_hidden });
         }
-    } else {
-        ctx.cancel(&token);
     }
     let reply = json!({
         "path": path.to_string_lossy(),
@@ -247,7 +243,20 @@ fn counts(ctx: &Ctx, folder: &str, dirs: Vec<PathBuf>, show_hidden: bool, stop: 
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        let n = fs::read_dir(&d).map(|rd| rd.flatten().filter(|e| show_hidden || !e.file_name().to_string_lossy().starts_with('.')).count() as i64).unwrap_or(-1);
+        let n = match fs::read_dir(&d) {
+            Ok(rd) => {
+                let hidden = if show_hidden { HashSet::new() } else { dot_hidden(&d) };
+                let mut n = 0i64;
+                for e in rd.flatten() {
+                    if stop.load(Ordering::Relaxed) { return; }
+                    let name = e.file_name();
+                    let name = name.to_string_lossy();
+                    if show_hidden || (!name.starts_with('.') && !hidden.contains(name.as_ref())) { n += 1; }
+                }
+                n
+            }
+            Err(_) => -1,
+        };
         batch.insert(util::name_of(&d), json!(n));
         if last.elapsed().as_millis() > 120 {
             if stop.load(Ordering::Relaxed) {

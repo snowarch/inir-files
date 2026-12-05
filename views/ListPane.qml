@@ -12,14 +12,14 @@ Item {
     readonly property bool sideways: list.contentWidth > list.width + 1
     readonly property var folder: root.pane.folder
     readonly property int zoom: Math.max(0, Math.min(2, root.pane.listZoom))
-    readonly property real rowHeight: Theme.dp([28, 34, 46][root.zoom])
+    readonly property real rowHeight: Theme.dp(root.folder.mode === "search" ? [44, 50, 58][root.zoom] : [28, 34, 46][root.zoom])
     readonly property real iconSize: Theme.dp([16, 22, 32][root.zoom])
 
     readonly property var keys: {
         const f = root.folder
         if (f.mode === "trash") return ["name", "origin", "deleted", "size"]
         if (f.mode === "recent") return ["name", "where", "mtime", "size"]
-        if (f.mode === "search") return f.content ? ["name", "snippet", "where", "mtime"] : ["name", "where", "mtime", "size"]
+        if (f.mode === "search") return f.content ? ["name", "snippet", "mtime"] : ["name", "mtime", "size"]
         return ["name", "mtime", "size", "kind"]
     }
     readonly property var titles: ({ name: I18n.tr("Name"), size: I18n.tr("Size"), mtime: I18n.tr("Modified"), kind: I18n.tr("Kind"),
@@ -35,7 +35,8 @@ Item {
         const least = Theme.dp(220)
         const room = () => list.width - rest.reduce((a, c) => a + c.width, 0) - Theme.dp(12)
         while (rest.length > 1 && room() < least) rest.pop()
-        return [{ key: "name", width: Math.max(least, room()) }].concat(rest)
+        if (root.folder.mode === "search" && rest.length === 1) rest[0].width = Math.min(rest[0].width, Math.max(Theme.dp(100), list.width * 0.42))
+        return [{ key: "name", width: Math.max(root.folder.mode === "search" ? Theme.dp(150) : least, room()) }].concat(rest)
     }
     readonly property real contentWidth: root.columns.reduce((a, c) => a + c.width, 0) + Theme.dp(12)
 
@@ -72,7 +73,7 @@ Item {
                     required property var modelData
                     required property int index
                     readonly property string sortKey: root.sortable[modelData.key] ?? ""
-                    readonly property bool sorted: col.sortKey.length > 0 && root.folder.sortKey === col.sortKey
+                    readonly property bool sorted: col.sortKey.length > 0 && (root.folder.mode === "search" ? root.folder.searchSortKey : root.folder.sortKey) === col.sortKey
                     width: modelData.width
                     height: head.height
                     Rectangle {
@@ -93,7 +94,7 @@ Item {
                         Glyph {
                             visible: col.sorted
                             anchors.verticalCenter: parent.verticalCenter
-                            name: root.folder.desc ? "arrow_downward" : "arrow_upward"
+                            name: (root.folder.mode === "search" ? root.folder.searchDesc : root.folder.desc) ? "arrow_downward" : "arrow_upward"
                             size: Theme.dp(13)
                             weight: 600
                             color: Theme.ink2

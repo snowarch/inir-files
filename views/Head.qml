@@ -18,9 +18,10 @@ Item {
         return ({ grid: "grid_view", list: "view_list", columns: "view_column", gallery: "photo_library" })[mode] ?? "grid_view"
     }
     function cycleView(step: int): void {
-        const cur = root.pane ? root.pane.viewMode : "grid"
-        const i = root.viewOrder.indexOf(cur)
-        const next = root.viewOrder[((i < 0 ? 0 : i) + step + root.viewOrder.length) % root.viewOrder.length]
+        const cur = root.pane ? root.pane.displayMode : "grid"
+        const order = root.folder && root.folder.mode === "search" ? ["grid", "list", "gallery"] : root.viewOrder
+        const index = order.indexOf(cur)
+        const next = order[((index < 0 ? 0 : index) + step + order.length) % order.length]
         root.browser.actions.setView(next)
     }
     implicitHeight: Theme.dp(58)
@@ -28,16 +29,19 @@ Item {
     function startSearch(text: string): void {
         root.searchOpen = true
         search.text = text
-        search.input.forceActiveFocus()
-        search.input.cursorPosition = search.text.length
-        debounce.restart()
+        if (root.folder) root.folder.search(text, false)
+        Qt.callLater(() => {
+            if (!root || !root.searchOpen) return
+            search.input.forceActiveFocus()
+            search.input.cursorPosition = search.text.length
+        })
     }
     function focusSearch(): void {
         root.searchOpen = true
         search.focusAll()
+        Qt.callLater(() => { if (root && root.searchOpen && !search.input.activeFocus) search.focusAll() })
     }
     function clearSearch(): void {
-        debounce.stop()
         search.text = ""
         root.searchOpen = false
         if (root.folder && root.folder.mode === "search") root.folder.stopSearch(true)
@@ -57,24 +61,19 @@ Item {
     function backspaceSearch(): void {
         search.text = search.text.slice(0, -1)
         if (search.text.length === 0) root.clearSearch()
-        else debounce.restart()
+        else if (root.folder) root.folder.search(search.text, false)
     }
-    function editPath(): void { path.edit() }
+    function editPath(): void { if (root.searchOpen) root.clearSearch(); path.edit() }
 
     Connections {
         target: root.folder
         function onModeChanged() {
-            if (root.folder.mode !== "search" && !search.input.activeFocus) { search.text = ""; root.searchOpen = false }
+            if (root.folder.mode !== "search" && search.text.trim().length > 0) { search.text = ""; root.searchOpen = false }
         }
     }
     onPaneChanged: {
         search.text = root.folder && root.folder.mode === "search" ? root.folder.query : ""
         root.searchOpen = search.text.length > 0
-    }
-    Timer {
-        id: debounce
-        interval: 220
-        onTriggered: if (root.folder) root.folder.search(search.text)
     }
 
     DragHandler {
@@ -107,8 +106,8 @@ Item {
             tip: I18n.tr("Back")
             keys: "Alt+←"
             menu: true
-            enabled: root.folder && root.folder.back.length > 0
-            onClicked: m => { if (m.button === Qt.MiddleButton) root.browser.newTab(root.folder.back[root.folder.back.length - 1]); else root.folder.goBack() }
+            enabled: root.folder && (root.folder.mode === "search" || root.folder.back.length > 0)
+            onClicked: m => { if (m.button === Qt.MiddleButton && root.folder.back.length > 0 && root.folder.mode !== "search") root.browser.newTab(root.folder.back[root.folder.back.length - 1]); else root.folder.goBack() }
             onMenuRequested: root.history(-1, backAct)
         }
         Act {
@@ -125,7 +124,7 @@ Item {
             glyph: "arrow_upward"
             tip: I18n.tr("Enclosing folder")
             keys: "Alt+↑"
-            enabled: root.folder && root.folder.mode === "folder" && root.folder.path !== "/"
+            enabled: root.folder && (root.folder.mode === "search" || root.folder.mode === "folder" && root.folder.path !== "/")
             onClicked: root.folder.goUp()
         }
     }
@@ -133,12 +132,36 @@ Item {
     PathBar {
         id: path
         browser: root.browser
+        visible: !root.searchOpen
         anchors.left: nav.right
         anchors.leftMargin: Theme.dp(8)
         anchors.right: tools.left
         anchors.rightMargin: Theme.dp(10)
         anchors.verticalCenter: parent.verticalCenter
         height: Theme.dp(36)
+    }
+
+    Field {
+        id: search
+        visible: root.searchOpen
+        anchors.left: path.left
+        anchors.right: path.right
+        anchors.verticalCenter: parent.verticalCenter
+        height: Theme.dp(36)
+        radius: Theme.round(12)
+        glyph: "search"
+        placeholder: root.folder && root.folder.content ? I18n.tr("Text inside files") : I18n.tr("Search names")
+        onEdited: if (root.folder) root.folder.search(search.text, false)
+        function chooseResult(): void {
+            if (!root.folder || search.text.trim().length === 0) return
+            root.folder.search(search.text, true)
+            root.pane.forceActiveFocus()
+            if (root.folder.model.count > 0) root.folder.only(0)
+            else root.folder.selectSearchFirst = root.folder.searching
+        }
+        onAccepted: search.chooseResult()
+        onEscaped: root.clearSearch()
+        Keys.onDownPressed: search.chooseResult()
     }
 
     Row {
@@ -148,50 +171,18 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.dp(4)
 
-        Item {
+        Act {
             anchors.verticalCenter: parent.verticalCenter
-            height: Theme.dp(36)
-            width: root.searchOpen ? Math.min(Theme.dp(260), Math.max(Theme.dp(160), root.width * 0.22)) : Theme.dp(32)
-            Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-            Act {
-                visible: !root.searchOpen
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: "search"
-                tip: I18n.tr("Search")
-                keys: "Ctrl+F"
-                onClicked: root.focusSearch()
-            }
-            Field {
-                id: search
-                visible: root.searchOpen
-                anchors.fill: parent
-                radius: Theme.round(12)
-                glyph: "search"
-                placeholder: root.folder && root.folder.content ? I18n.tr("Text inside files") : I18n.tr("Search names")
-                onEdited: {
-                    if (search.text.length === 0) { debounce.stop(); if (root.folder && root.folder.mode === "search") root.folder.stopSearch(true) }
-                    else debounce.restart()
-                }
-                onAccepted: {
-                    debounce.stop()
-                    if (search.text.length > 0 && root.folder) {
-                        if (root.folder.mode !== "search" || root.folder.query !== search.text) root.folder.search(search.text)
-                        root.pane.forceActiveFocus()
-                        if (root.folder.model.count > 0) root.folder.only(0)
-                    }
-                }
-                onEscaped: root.clearSearch()
-                Connections {
-                    target: search.input
-                    function onActiveFocusChanged() { if (!search.input.activeFocus && search.text.length === 0) root.searchOpen = false }
-                }
-                Keys.onDownPressed: { root.pane.forceActiveFocus(); if (root.folder.model.count > 0) root.folder.only(0) }
-            }
+            glyph: root.searchOpen ? "close" : "search"
+            tip: root.searchOpen ? I18n.tr("Close search") : I18n.tr("Search")
+            keys: root.searchOpen ? "Esc" : "Ctrl+F"
+            on: root.searchOpen
+            onClicked: { if (root.searchOpen) root.clearSearch(); else root.focusSearch() }
         }
         Segments {
-            visible: !root.compact && (!root.folder || root.folder.mode !== "start")
+            visible: !root.compact && (!root.folder || root.folder.mode !== "start" && root.folder.mode !== "search")
             anchors.verticalCenter: parent.verticalCenter
-            value: root.pane ? root.pane.viewMode : "grid"
+            value: root.pane ? root.pane.displayMode : "grid"
             options: [
                 { value: "grid", glyph: "grid_view", tip: I18n.tr("Grid"), keys: "Ctrl+1" },
                 { value: "list", glyph: "view_list", tip: I18n.tr("List"), keys: "Ctrl+2" },
@@ -202,9 +193,9 @@ Item {
         }
         Act {
             id: viewAct
-            visible: root.compact && (!root.folder || root.folder.mode !== "start")
+            visible: (root.compact || root.folder?.mode === "search") && (!root.folder || root.folder.mode !== "start")
             anchors.verticalCenter: parent.verticalCenter
-            glyph: root.viewGlyph(root.pane ? root.pane.viewMode : "grid")
+            glyph: root.viewGlyph(root.pane ? root.pane.displayMode : "grid")
             tip: I18n.tr("View")
             onClicked: m => {
                 if (m && m.button === Qt.MiddleButton) root.cycleView(1)
@@ -229,7 +220,7 @@ Item {
         }
         Act {
             id: newTabAct
-            visible: root.browser.tabs.length <= 1 && !root.browser.chooser
+            visible: root.browser.tabs.length <= 1 && !root.browser.chooser && (!root.searchOpen || root.width >= Theme.dp(620))
             anchors.verticalCenter: parent.verticalCenter
             glyph: "add"
             tip: I18n.tr("New tab")
@@ -245,7 +236,7 @@ Item {
         }
         Act {
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.browser.asideRoom
+            visible: root.browser.asideRoom && (!root.searchOpen || root.width >= Theme.dp(620))
             glyph: "view_sidebar"
             tip: I18n.tr("Preview")
             keys: "Ctrl+I"

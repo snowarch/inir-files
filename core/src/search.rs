@@ -4,12 +4,12 @@
 use crate::util;
 use crate::Ctx;
 use serde_json::{json, Value};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const SKIP: &[&str] = &["/proc", "/sys", "/dev", "/run", "/tmp/.X11-unix"];
 
@@ -21,6 +21,11 @@ pub fn score(name: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32>
     }
     if terms.is_empty() {
         return None;
+    }
+    if terms.len() == 1 {
+        if folded == terms[0] { return Some(0); }
+        let (stem, ext) = util::split_ext(&folded);
+        if !ext.is_empty() && stem == terms[0] { return Some(1); }
     }
     // 1. Substring match on every term (highest priority).
     let mut sub = 0u32;
@@ -40,13 +45,10 @@ pub fn score(name: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32>
         }
     }
     if all_sub {
-        if terms.len() == 1 && folded == terms[0] {
-            return Some(0);
-        }
-        return Some(sub + 1);
+        return Some(sub.saturating_add(2).min(15));
     }
     // 2. Fuzzy subsequence match for a single word >= 3 chars (e.g. "hpq" -> "HomePane.qml").
-    if terms.len() == 1 && terms[0].chars().count() >= 3 {
+    if terms.len() == 1 && terms[0].chars().count() >= 3 && terms[0].chars().all(char::is_alphanumeric) {
         return fuzzy_score(name, &folded, &terms[0]);
     }
     None
@@ -85,7 +87,7 @@ fn fuzzy_score(orig: &str, folded: &str, needle: &str) -> Option<u32> {
             prev = Some(hi);
             ni += 1;
             if ni == n.len() {
-                let base = 24u32.saturating_add(gaps.min(60));
+                let base = 32u32.saturating_add(gaps.min(60));
                 return Some(base.saturating_sub(bonus.min(12)));
             }
         }
@@ -94,12 +96,50 @@ fn fuzzy_score(orig: &str, folded: &str, needle: &str) -> Option<u32> {
 }
 
 fn glob_match(p: &[char], n: &[char]) -> bool {
-    match (p.first(), n.first()) {
-        (None, None) => true,
-        (Some('*'), _) => glob_match(&p[1..], n) || (!n.is_empty() && glob_match(p, &n[1..])),
-        (Some('?'), Some(_)) => glob_match(&p[1..], &n[1..]),
-        (Some(a), Some(b)) => a == b && glob_match(&p[1..], &n[1..]),
-        _ => false,
+    // Linear-space wildcard matching; retry only the most recent star.
+    let (mut pi, mut ni) = (0, 0);
+    let mut star = None;
+    let mut retry = 0;
+    while ni < n.len() {
+        if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            retry = ni;
+        } else if pi < p.len() && (p[pi] == '?' || p[pi] == n[ni]) {
+            pi += 1;
+            ni += 1;
+        } else if let Some(at) = star {
+            retry += 1;
+            ni = retry;
+            pi = at + 1;
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|c| *c == '*')
+}
+
+// Apply restrictions before the result cap, not to a truncated list in the interface.
+struct SearchFilter<'a> {
+    kind: &'a str,
+    modified_after: f64,
+}
+
+impl SearchFilter<'_> {
+    fn accepts(&self, e: &Value) -> bool {
+        let kind = if e["dir"].as_bool().unwrap_or(false) {
+            "folder"
+        } else {
+            match e["kind"].as_str().unwrap_or("") {
+                "document" | "pdf" | "text" => "document",
+                "archive" | "disk" => "archive",
+                "code" | "executable" => "code",
+                k @ ("image" | "video" | "audio") => k,
+                _ => "other",
+            }
+        };
+        (self.kind.is_empty() || self.kind == kind)
+            && e["mtime"].as_f64().unwrap_or(0.0) >= self.modified_after
     }
 }
 
@@ -107,21 +147,27 @@ struct Queue {
     dirs: VecDeque<PathBuf>,
     seen: HashSet<PathBuf>,
     active: usize,
-    done: bool,
 }
 
 pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
+    if stop.load(Ordering::Relaxed) { return; }
     let token = req["token"].as_str().unwrap_or("").to_string();
     let root = PathBuf::from(req["root"].as_str().unwrap_or("/"));
     let query = req["query"].as_str().unwrap_or("").trim().to_string();
     let hidden = req["hidden"].as_bool().unwrap_or(false);
-    let limit = req["limit"].as_u64().unwrap_or(3000) as usize;
+    let limit = req["limit"].as_u64().unwrap_or(3000).clamp(1, 3000) as usize;
+    let recursive = req["recursive"].as_bool().unwrap_or(true);
+    let filter = SearchFilter { kind: req["kind"].as_str().unwrap_or(""), modified_after: req["modifiedAfter"].as_f64().unwrap_or(0.0) };
     if query.is_empty() {
         ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "scanned": 0}));
         return;
     }
+    if let Err(e) = fs::read_dir(&root) {
+        ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "error": crate::list::error_code(&e)}));
+        return;
+    }
     if req["content"].as_bool().unwrap_or(false) {
-        content(ctx, &token, &root, &query, hidden, limit, stop);
+        content(ctx, &token, &root, &query, hidden, recursive, limit, &filter, stop);
         return;
     }
 
@@ -129,18 +175,17 @@ pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
     let glob: Option<Vec<char>> = (folded.contains('*') || folded.contains('?')).then(|| folded.chars().collect());
     let terms: Vec<String> = folded.split_whitespace().map(str::to_string).collect();
     let roles = crate::places::roles();
-    let empty = HashSet::new();
-
     let mut seen = HashSet::new();
     seen.insert(root.clone());
     let work = (
-        Mutex::new(Queue { dirs: VecDeque::from([root]), seen, active: 0, done: false }),
+        Mutex::new(Queue { dirs: VecDeque::from([root]), seen, active: 0 }),
         Condvar::new(),
     );
-    let batch: Mutex<(Vec<(u32, Value)>, Instant)> = Mutex::new((Vec::new(), Instant::now()));
+    let batch: Mutex<(Vec<(u32, Value)>, Instant)> = Mutex::new((Vec::new(), Instant::now() - Duration::from_millis(90)));
     let found = AtomicUsize::new(0);
     let scanned = AtomicUsize::new(0);
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8);
+    let skipped = AtomicUsize::new(0);
+    let workers = if recursive { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 4) } else { 1 };
 
     std::thread::scope(|s| {
         for _ in 0..workers {
@@ -152,15 +197,15 @@ pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
             let terms = &terms;
             let glob = &glob;
             let roles = &roles;
-            let empty = &empty;
+            let skipped = &skipped;
             let token = &token;
+            let filter = &filter;
             s.spawn(move || loop {
                 let dir = {
                     let (mu, cv) = work;
                     let mut q = mu.lock().unwrap();
                     loop {
                         if stop.load(Ordering::Relaxed) || found.load(Ordering::Relaxed) >= limit {
-                            q.done = true;
                             cv.notify_all();
                             return;
                         }
@@ -169,57 +214,61 @@ pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
                             break d;
                         }
                         if q.active == 0 {
-                            q.done = true;
                             cv.notify_all();
                             return;
                         }
-                        q = cv.wait(q).unwrap();
+                        q = cv.wait_timeout(q, Duration::from_millis(50)).unwrap().0;
                     }
                 };
 
                 let mut subdirs = Vec::new();
                 let mut hits = Vec::new();
                 let mut local_scanned = 0usize;
+                let mut last = Instant::now();
+                let dot_hidden = crate::list::dot_hidden(&dir);
 
                 if let Ok(rd) = fs::read_dir(&dir) {
-                    for de in rd.flatten() {
+                    for item in rd {
+                        let Ok(de) = item else { skipped.fetch_add(1, Ordering::Relaxed); continue };
                         if stop.load(Ordering::Relaxed) || found.load(Ordering::Relaxed) >= limit {
                             break;
                         }
                         let name = de.file_name().to_string_lossy().into_owned();
-                        if !hidden && name.starts_with('.') {
+                        if !hidden && (name.starts_with('.') || dot_hidden.contains(&name)) {
                             continue;
                         }
                         local_scanned += 1;
                         let path = de.path();
-                        if de.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                        if recursive && de.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                             let p = path.to_string_lossy();
                             if !SKIP.iter().any(|sk| p == *sk) {
                                 subdirs.push(path.clone());
                             }
                         }
                         if let Some(sc) = score(&name, terms, glob.as_deref()) {
-                            let prev = found.fetch_add(1, Ordering::Relaxed);
-                            if prev >= limit {
-                                break;
-                            }
-                            if let Some(mut e) = crate::list::entry(ctx, &path, roles, empty) {
-                                e["score"] = json!(sc);
-                                hits.push((sc, e));
+                            if let Some(mut e) = crate::list::entry(ctx, &path, roles, &dot_hidden) {
+                                if filter.accepts(&e) {
+                                    if found.fetch_add(1, Ordering::Relaxed) >= limit {
+                                        break;
+                                    }
+                                    e["score"] = json!(sc);
+                                    hits.push((sc, e));
+                                }
                             }
                         }
+                        if hits.len() >= 128 || last.elapsed() >= Duration::from_millis(90) {
+                            scanned.fetch_add(local_scanned, Ordering::Relaxed);
+                            local_scanned = 0;
+                            publish(ctx, token, batch, &mut hits, scanned, true);
+                            last = Instant::now();
+                        }
                     }
+                } else {
+                    skipped.fetch_add(1, Ordering::Relaxed);
                 }
 
-                let tot_scanned = scanned.fetch_add(local_scanned, Ordering::Relaxed) + local_scanned;
-                if !hits.is_empty() {
-                    let mut b = batch.lock().unwrap();
-                    b.0.extend(hits);
-                    if b.1.elapsed().as_millis() >= 90 && !b.0.is_empty() {
-                        flush(ctx, token, &mut b.0, false, tot_scanned);
-                        b.1 = Instant::now();
-                    }
-                }
+                scanned.fetch_add(local_scanned, Ordering::Relaxed);
+                publish(ctx, token, batch, &mut hits, scanned, true);
 
                 let (mu, cv) = work;
                 let mut q = mu.lock().unwrap();
@@ -229,9 +278,6 @@ pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
                     }
                 }
                 q.active -= 1;
-                if q.dirs.is_empty() && q.active == 0 {
-                    q.done = true;
-                }
                 cv.notify_all();
             });
         }
@@ -239,23 +285,34 @@ pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
 
     if !stop.load(Ordering::Relaxed) {
         let mut b = batch.lock().unwrap();
-        flush(ctx, &token, &mut b.0, true, scanned.load(Ordering::Relaxed));
+        flush(ctx, &token, &mut b.0, true, scanned.load(Ordering::Relaxed), found.load(Ordering::Relaxed) >= limit, skipped.load(Ordering::Relaxed));
     }
 }
 
-fn flush(ctx: &Ctx, token: &str, batch: &mut Vec<(u32, Value)>, done: bool, scanned: usize) {
-    batch.sort_by_key(|(s, _)| *s);
-    let entries: Vec<Value> = batch.drain(..).map(|(_, e)| e).collect();
-    ctx.out.event("search", json!({"token": token, "entries": entries, "done": done, "scanned": scanned}));
+fn publish(ctx: &Ctx, token: &str, batch: &Mutex<(Vec<(u32, Value)>, Instant)>, hits: &mut Vec<(u32, Value)>, scanned: &AtomicUsize, progress: bool) {
+    let mut b = batch.lock().unwrap();
+    b.0.append(hits);
+    if b.0.len() >= 128 || b.1.elapsed() >= Duration::from_millis(90) && (progress || !b.0.is_empty()) {
+        flush(ctx, token, &mut b.0, false, scanned.load(Ordering::Relaxed), false, 0);
+        b.1 = Instant::now();
+    }
 }
 
-fn content(ctx: &Ctx, token: &str, root: &PathBuf, query: &str, hidden: bool, limit: usize, stop: Arc<AtomicBool>) {
+fn flush(ctx: &Ctx, token: &str, batch: &mut Vec<(u32, Value)>, done: bool, scanned: usize, limited: bool, skipped: usize) {
+    batch.sort_by_key(|(s, _)| *s);
+    let entries: Vec<Value> = batch.drain(..).map(|(_, e)| e).collect();
+    ctx.out.event("search", json!({"token": token, "entries": entries, "done": done, "scanned": scanned, "limited": limited, "skipped": skipped}));
+}
+
+fn content(ctx: &Ctx, token: &str, root: &PathBuf, query: &str, hidden: bool, recursive: bool, limit: usize, filter: &SearchFilter<'_>, stop: Arc<AtomicBool>) {
     use std::io::BufRead;
     use std::process::{Command, Stdio};
     let mut cmd = Command::new("rg");
-    cmd.args(["--json", "--max-count", "1", "--ignore-case", "--fixed-strings", "--max-filesize", "50M", "--max-columns", "300"]);
-    if hidden {
-        cmd.arg("--hidden");
+    cmd.args(["--no-config", "--no-ignore", "--json", "--max-count", "1", "--ignore-case", "--fixed-strings", "--max-filesize", "50M", "--max-columns", "300", "--threads", "4"]);
+    if hidden { cmd.arg("--hidden"); }
+    if !recursive { cmd.args(["--max-depth", "1"]); }
+    if root == std::path::Path::new("/") {
+        for path in SKIP { cmd.arg("--glob").arg(format!("!{path}/**")); }
     }
     cmd.arg("--").arg(query).arg(root).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let Ok(mut child) = cmd.spawn() else {
@@ -263,36 +320,63 @@ fn content(ctx: &Ctx, token: &str, root: &PathBuf, query: &str, hidden: bool, li
         return;
     };
     let roles = crate::places::roles();
-    let empty = HashSet::new();
     let mut batch = Vec::new();
     let mut found = 0;
-    let mut last = Instant::now();
+    let mut last = Instant::now() - Duration::from_millis(90);
+    let mut hidden_cache = HashMap::new();
     let stdout = child.stdout.take().unwrap();
-    for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
-        if stop.load(Ordering::Relaxed) || found >= limit {
-            let _ = child.kill();
-            break;
+    let finished = AtomicBool::new(false);
+    // A blocking read of rg stdout cannot observe cancellation when no file matches.
+    // A separate owner of the child kills and reaps it even in that case.
+    let status = std::thread::scope(|scope| {
+        let monitor = scope.spawn(|| loop {
+            if stop.load(Ordering::Relaxed) || finished.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                break child.wait().ok();
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Err(_) => { let _ = child.kill(); break child.wait().ok(); }
+                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            }
+        });
+        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            if stop.load(Ordering::Relaxed) || found >= limit {
+                finished.store(true, Ordering::Relaxed);
+                break;
+            }
+            let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+            if v["type"] != "match" { continue; }
+            let d = &v["data"];
+            let Some(p) = d["path"]["text"].as_str() else { continue };
+            let path = PathBuf::from(p);
+            if !hidden && path.ancestors().take_while(|p| *p != root).any(|p| {
+                p.parent().is_some_and(|parent| {
+                    if hidden_cache.len() >= 256 { hidden_cache.clear(); }
+                    hidden_cache.entry(parent.to_path_buf()).or_insert_with(|| crate::list::dot_hidden(parent)).contains(&util::name_of(p))
+                })
+            }) { continue; }
+            if hidden_cache.len() >= 256 { hidden_cache.clear(); }
+            let parent = path.parent().unwrap_or(root);
+            let dot_hidden = hidden_cache.entry(parent.to_path_buf()).or_insert_with(|| crate::list::dot_hidden(parent));
+            if let Some(mut e) = crate::list::entry(ctx, &path, &roles, dot_hidden) {
+                if !filter.accepts(&e) { continue; }
+                e["snippet"] = json!(d["lines"]["text"].as_str().unwrap_or("").trim());
+                e["line"] = d["line_number"].clone();
+                batch.push((0, e));
+                found += 1;
+            }
+            if batch.len() >= 128 || last.elapsed() >= Duration::from_millis(90) {
+                flush(ctx, token, &mut batch, false, 0, false, 0);
+                last = Instant::now();
+            }
+            if found >= limit { finished.store(true, Ordering::Relaxed); break; }
         }
-        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-        if v["type"] != "match" {
-            continue;
-        }
-        let d = &v["data"];
-        let Some(p) = d["path"]["text"].as_str() else { continue };
-        if let Some(mut e) = crate::list::entry(ctx, &PathBuf::from(p), &roles, &empty) {
-            e["snippet"] = json!(d["lines"]["text"].as_str().unwrap_or("").trim());
-            e["line"] = d["line_number"].clone();
-            batch.push((0, e));
-            found += 1;
-        }
-        if last.elapsed().as_millis() > 120 {
-            flush(ctx, token, &mut batch, false, found);
-            last = Instant::now();
-        }
-    }
-    let _ = child.wait();
+        monitor.join().unwrap()
+    });
     if !stop.load(Ordering::Relaxed) {
-        flush(ctx, token, &mut batch, true, found);
+        let partial = found < limit && !matches!(status.and_then(|s| s.code()), Some(0 | 1));
+        flush(ctx, token, &mut batch, true, 0, found >= limit, usize::from(partial));
     }
 }
 
@@ -313,9 +397,30 @@ mod tests {
     }
 
     #[test]
+    fn search_filters_apply_kind_and_modified_time() {
+        let e = json!({"dir": false, "kind": "pdf", "mtime": 1700000000000.0});
+        assert!(SearchFilter { kind: "document", modified_after: 0.0 }.accepts(&e));
+        assert!(!SearchFilter { kind: "image", modified_after: 0.0 }.accepts(&e));
+        assert!(!SearchFilter { kind: "", modified_after: 1800000000000.0 }.accepts(&e));
+    }
+
+    #[test]
+    fn basename_and_accents_rank_before_partial_matches() {
+        let terms = vec!["informe".to_string()];
+        assert_eq!(score("Informe.pdf", &terms, None), Some(1));
+        assert!(score("Informe final.pdf", &terms, None) > Some(1));
+        assert_eq!(score("Árbol.txt", &["arbol".into()], None), Some(1));
+        assert!(score("report.txt", &["rp".into()], None).is_none());
+        assert!(score("report-old.txt", &["report.txt".into()], None).is_none());
+    }
+
+    #[test]
     fn glob_matches_wildcards() {
         let g: Vec<char> = "*.qml".chars().collect();
         assert!(score("HomePane.qml", &[], Some(&g)).is_some());
         assert!(score("notes.md", &[], Some(&g)).is_none());
+        assert!(!glob_match(&"*a*a*a*a*b".chars().collect::<Vec<_>>(), &"aaaaaaaaaaaaaaaa".chars().collect::<Vec<_>>()));
+        assert!(glob_match(&"a?*z".chars().collect::<Vec<_>>(), &"abcz".chars().collect::<Vec<_>>()));
+        assert!(glob_match(&"**".chars().collect::<Vec<_>>(), &[]));
     }
 }

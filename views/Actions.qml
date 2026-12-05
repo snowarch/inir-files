@@ -430,6 +430,11 @@ Item {
         else Prefs.set("view", value)
     }
     function sortBy(key: string): void {
+        const f = root.browser.activePane?.folder
+        if (f && f.mode === "search") {
+            f.setSearchSort(key, f.searchSortKey === key ? !f.searchDesc : key === "mtime" || key === "size")
+            return
+        }
         if (Prefs.get("sort") === key) Prefs.set("desc", !Prefs.get("desc"))
         else { Prefs.set("sort", key); Prefs.set("desc", key === "mtime" || key === "size") }
     }
@@ -439,6 +444,21 @@ Item {
 
     // ---- menus
     function sortEntries(): var {
+        const f = root.browser.activePane?.folder
+        if (f && f.mode === "search") {
+            const bySearch = (k, text, glyph) => ({ text: text, glyph: glyph, checked: f.searchSortKey === k, run: () => f.setSearchSort(k, k === "mtime" || k === "size") })
+            return [
+                { header: I18n.tr("Sort by") },
+                bySearch("relevance", I18n.tr("Relevance"), "search"),
+                bySearch("name", I18n.tr("Name"), "sort_by_alpha"),
+                bySearch("mtime", I18n.tr("Modified"), "schedule"),
+                bySearch("size", I18n.tr("Size"), "straighten"),
+                bySearch("kind", I18n.tr("Kind"), "category"),
+                bySearch("ext", I18n.tr("Extension"), "label"),
+                { separator: true },
+                { text: I18n.tr("Reverse order"), glyph: "swap_vert", checked: f.searchDesc, run: () => f.setSearchSort(f.searchSortKey, !f.searchDesc) }
+            ]
+        }
         const key = Prefs.get("sort")
         const by = (k, text, glyph) => ({ text: text, glyph: glyph, checked: key === k, run: () => Prefs.set("sort", k) })
         return [
@@ -454,13 +474,15 @@ Item {
         ]
     }
     function viewEntries(): var {
-        const v = Prefs.get("view")
-        return [
+        const pane = root.browser.activePane
+        const v = pane ? pane.displayMode : Prefs.get("view")
+        const options = [
             { text: I18n.tr("Grid"), glyph: "grid_view", keys: "Ctrl+1", checked: v === "grid", run: () => root.setView("grid") },
             { text: I18n.tr("List"), glyph: "view_list", keys: "Ctrl+2", checked: v === "list", run: () => root.setView("list") },
             { text: I18n.tr("Columns"), glyph: "view_column", keys: "Ctrl+3", checked: v === "columns", run: () => root.setView("columns") },
             { text: I18n.tr("Gallery"), glyph: "photo_library", keys: "Ctrl+4", checked: v === "gallery", run: () => root.setView("gallery") }
         ]
+        return pane?.folder.mode === "search" ? options.filter((_, i) => i !== 2) : options
     }
     function newEntries(pane: var): var {
         const out = [{ text: I18n.tr("Empty file"), glyph: "draft", run: () => root.newFile(pane, "") }]
