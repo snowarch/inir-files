@@ -95,7 +95,12 @@ def main():
             assert len(search("hidden", "report", hidden=True)[0]) == 6
             assert names(search("content", "unique needle", content=True, recursive=False)) == {"Report.txt", "ignored.txt"}
             assert names(search("recursive-content", "unique needle", content=True)) == {"Report.txt", "Report final.txt", "ignored.txt"}
-            assert names(search("kind-before-limit", "report", kind="image", limit=1)) == {"Report.png"}
+            exact, exact_done = search("kind-before-limit", "report", kind="image", limit=1)
+            assert {e["name"] for e in exact} == {"Report.png"}
+            assert not exact_done["limited"]
+            best, best_done = search("best-at-limit", "Report.txt", limit=1)
+            assert {e["name"] for e in best} == {"Report.txt"}
+            assert not best_done["limited"]
             assert names(search("modified", "report", kind="document", modifiedAfter=1700000000000)) == {"Report.txt", "Report final.txt"}
             assert names(search("content-kind", "unique needle", kind="image", content=True)) == set()
             assert names(search("accent", "cancion")) == {"Canción.txt", "Cancion\u0301.txt"}

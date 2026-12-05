@@ -15,19 +15,26 @@ fn excluded(path: &std::path::Path, root: &std::path::Path, include_heavy: bool)
     if SKIP.iter().any(|p| path.starts_with(p)) { return true; }
     if include_heavy { return false; }
     let relative = path.strip_prefix(root).unwrap_or(path);
-    let parts: Vec<_> = relative.components().map(|p| p.as_os_str()).collect();
-    HEAVY.iter().any(|name| {
-        let names: Vec<_> = name.split('/').collect();
-        parts.windows(names.len()).any(|part| part.iter().zip(&names).all(|(a, b)| *a == *b))
-    })
+    let mut local_share = 0;
+    for part in relative.components() {
+        let name = part.as_os_str();
+        if HEAVY.iter().any(|heavy| !heavy.contains('/') && name == *heavy) { return true; }
+        if local_share == 2 && name == "Trash" { return true; }
+        local_share = if name == ".local" { 1 } else if local_share == 1 && name == "share" { 2 } else { 0 };
+    }
+    false
 }
 
-pub fn score(name: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32> {
-    let folded = util::fold(name);
+#[cfg(test)]
+fn score(name: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32> {
+    score_folded(name, &util::fold(name), terms, glob)
+}
+
+fn score_folded(name: &str, folded: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32> {
     if let Some(g) = glob {
         let chars: Vec<char> = folded.chars().collect();
         let stem_match = !g.contains(&'.') && {
-            let (stem, ext) = util::split_ext(&folded);
+            let (stem, ext) = util::split_ext(folded);
             !ext.is_empty() && glob_match(g, &stem.chars().collect::<Vec<_>>())
         };
         return (glob_match(g, &chars) || stem_match).then_some(10);
@@ -37,7 +44,7 @@ pub fn score(name: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32>
     }
     if terms.len() == 1 {
         if folded == terms[0] { return Some(0); }
-        let (stem, ext) = util::split_ext(&folded);
+        let (stem, ext) = util::split_ext(folded);
         if !ext.is_empty() && stem == terms[0] { return Some(1); }
     }
     let mut sub = 0u32;
@@ -64,7 +71,7 @@ pub fn score(name: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32>
         return Some(sub.saturating_add(2).min(15));
     }
     if terms.len() == 1 && terms[0].chars().count() >= 3 && terms[0].chars().all(char::is_alphanumeric) {
-        return fuzzy_score(name, &folded, &terms[0]);
+        return fuzzy_score(name, folded, &terms[0]);
     }
     None
 }
@@ -162,8 +169,13 @@ impl SearchFilter<'_> {
 
 type Rank = (u32, usize, String, String);
 
+#[cfg(test)]
 fn rank(score: u32, path: &std::path::Path) -> Rank {
-    (score, path.components().count(), util::fold(&util::name_of(path)), path.to_string_lossy().into_owned())
+    rank_folded(score, path, util::fold(&util::name_of(path)))
+}
+
+fn rank_folded(score: u32, path: &std::path::Path, folded: String) -> Rank {
+    (score, path.components().count(), folded, path.to_string_lossy().into_owned())
 }
 
 struct Best {
@@ -192,7 +204,6 @@ impl Best {
             self.rows.pop_last();
         }
         self.rows.insert(key, e);
-        if self.rows.len() >= self.limit { self.limited = true; }
     }
 
     fn publish(&mut self, ctx: &Ctx, token: &str, scanned: usize) {
@@ -211,7 +222,13 @@ impl Best {
         } else {
             if !self.pending.is_empty() { flush(ctx, token, &mut self.pending, false, scanned, false, 0); }
             let entries: Vec<_> = self.rows.iter().filter(|(k, _)| !self.first.contains(&k.3)).map(|(_, e)| e).collect();
-            ctx.out.event("search", json!({"token":token,"entries":entries,"removed":removed,"done":true,"scanned":scanned,"limited":self.limited,"skipped":skipped}));
+            for chunk in removed.chunks(128) {
+                ctx.out.event("search", json!({"token":token,"entries":[],"removed":chunk,"done":false,"scanned":scanned}));
+            }
+            for chunk in entries.chunks(128) {
+                ctx.out.event("search", json!({"token":token,"entries":chunk,"done":false,"scanned":scanned}));
+            }
+            flush(ctx, token, &mut self.pending, true, scanned, self.limited, skipped);
         }
     }
 }
@@ -313,22 +330,25 @@ pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
                         if stop.load(Ordering::Relaxed) {
                             break;
                         }
-                        let name = de.file_name().to_string_lossy().into_owned();
-                        if !hidden && (name.starts_with('.') || dot_hidden.contains(&name)) {
+                        let filename = de.file_name();
+                        let name = filename.to_string_lossy();
+                        if !hidden && (name.starts_with('.') || dot_hidden.contains(name.as_ref())) {
                             continue;
                         }
                         local_scanned += 1;
-                        let path = de.path();
                         if recursive && de.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                            if !excluded(&path, &root, include_heavy) {
-                                subdirs.push(path.clone());
+                            let path = de.path();
+                            if !excluded(&path, root, include_heavy) {
+                                subdirs.push(path);
                             }
                         }
-                        if let Some(sc) = score(&name, terms, glob.as_deref()) {
-                            let key = rank(sc, &path);
+                        let folded = util::fold(&name);
+                        if let Some(sc) = score_folded(&name, &folded, terms, glob.as_deref()) {
+                            let path = de.path();
+                            let key = rank_folded(sc, &path, folded);
                             let worth_reading = {
                                 let b = best.lock().unwrap();
-                                b.rows.len() < limit || b.rows.last_key_value().is_some_and(|(worst, _)| &key < worst)
+                                !b.limited || b.rows.len() < limit || b.rows.last_key_value().is_some_and(|(worst, _)| &key < worst)
                             };
                             if worth_reading {
                                 if let Some(mut e) = crate::list::entry(ctx, &path, roles, &dot_hidden) {
@@ -420,9 +440,10 @@ fn indexed(ctx: &Ctx, token: &str, query: &str, hidden: bool, include_heavy: boo
             let path = PathBuf::from(std::ffi::OsString::from_vec(raw));
             scanned += 1;
             let name = util::name_of(&path);
-            if let Some(sc) = score(&name, &terms, glob.as_deref()) {
-                let key = rank(sc, &path);
-                if (best.rows.len() < limit || best.rows.last_key_value().is_some_and(|(worst, _)| &key < worst)) && !excluded(&path, base, include_heavy) && (hidden || !path.ancestors().take_while(|p| *p != base).any(|p| {
+            let folded = util::fold(&name);
+            if let Some(sc) = score_folded(&name, &folded, &terms, glob.as_deref()) {
+                let key = rank_folded(sc, &path, folded);
+                if (!best.limited || best.rows.len() < limit || best.rows.last_key_value().is_some_and(|(worst, _)| &key < worst)) && !excluded(&path, base, include_heavy) && (hidden || !path.ancestors().take_while(|p| *p != base).any(|p| {
                     util::name_of(p).starts_with('.') || p.parent().is_some_and(|parent| {
                         if hidden_cache.len() >= 256 { hidden_cache.clear(); }
                         hidden_cache.entry(parent.to_path_buf()).or_insert_with(|| crate::list::dot_hidden(parent)).contains(&util::name_of(p))
@@ -578,6 +599,15 @@ mod tests {
     }
 
     #[test]
+    fn exact_limit_is_not_truncated() {
+        let mut b = Best::new(1);
+        b.offer(rank(0, std::path::Path::new("/root/file")), json!({}));
+        assert!(!b.limited);
+        b.offer(rank(3, std::path::Path::new("/root/file2")), json!({}));
+        assert!(b.limited);
+    }
+
+    #[test]
     fn cancelled_generation_cannot_release_new_search() {
         let ctx = Ctx {
             out: crate::Out, mime: crate::mime::MimeDb::load(), thumbs: crate::thumbs::Thumbs::new(),
@@ -605,6 +635,8 @@ mod tests {
         assert!(!excluded(Path::new("/home/user/project/node_modules"), root, true));
         assert!(!excluded(Path::new("/home/user/project/node_modules/file"), Path::new("/home/user/project/node_modules"), false));
         assert!(excluded(Path::new("/proc/1"), Path::new("/"), true));
+        assert!(excluded(Path::new("/home/user/.local/share/Trash/files"), root, false));
+        assert!(!excluded(Path::new("/home/user/.local/other/Trash/files"), root, false));
     }
 
     #[test]

@@ -174,6 +174,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
 
 /// Lower case without the common Latin accents, for sorting and matching ("Árbol" sits with "arbol").
 pub fn fold(s: &str) -> String {
+    if s.is_ascii() { return s.to_ascii_lowercase(); }
     s.chars()
         .flat_map(|c| c.to_lowercase())
         .filter(|c| !matches!(*c, '\u{0300}'..='\u{036f}'))
