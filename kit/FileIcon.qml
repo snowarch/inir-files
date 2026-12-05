@@ -29,7 +29,7 @@ Item {
     // A drawn folder holds a picture from inside it: its cover, else its first picture.
     readonly property bool cover: root.dir && root.size >= 48 && Prefs.get("covers") !== false && Prefs.get("icons") !== "system"
         && root.entry.role !== "trash"
-    readonly property bool wantsThumb: root.allowThumb && !!root.entry && root.size >= 28
+    readonly property bool wantsThumb: root.visible && root.allowThumb && !!root.entry && root.size >= 28
         && (root.cover ? Core.thumbsOn(root.entry) : Core.wantsThumb(root.entry))
     property string thumbFile: ""
     // The core's answer is in: a picture, or none to be had.

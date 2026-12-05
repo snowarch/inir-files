@@ -53,7 +53,9 @@ Item {
     function ahead(): void {
         if (!root.visible) return
         const f = root.pane.folder
-        if (f.mode === "folder" && !f.remote) Core.thumbAhead(f.all, Core.thumbSize((root.iconSize + root.grow) * (root.Window.window?.devicePixelRatio ?? 1)))
+        if (f.mode !== "folder" || f.remote) return
+        const start = Math.max(0, Math.floor((grid.contentY - grid.originY) / Math.max(1, grid.cellHeight)) * root.columns)
+        Core.thumbAhead(f.all.slice(start, start + 160), Core.thumbSize((root.iconSize + root.grow) * (root.Window.window?.devicePixelRatio ?? 1)))
     }
     Timer { id: aheadSoon; interval: 450; onTriggered: root.ahead() }
     Connections { target: root.pane.folder; function onReset() { aheadSoon.restart() } }
@@ -82,6 +84,7 @@ Item {
         cacheBuffer: Math.max(0, grid.cellHeight * 2)
         // Cells scrolled out are handed to the entries scrolling in, not made again.
         reuseItems: true
+        onMovementEnded: aheadSoon.restart()
         model: root.pane.folder.model
         currentIndex: -1
         delegate: Cell {

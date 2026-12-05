@@ -215,8 +215,9 @@ impl Thumbs {
 
     pub fn clear(&self) {
         let mut q = self.queue.lock().unwrap();
-        q.jobs.clear();
-        q.held.clear();
+        while let Some(job) = q.jobs.pop_front() {
+            q.held.remove(&(job.path, job.size));
+        }
     }
 }
 
@@ -252,7 +253,6 @@ pub fn start(ctx: Arc<Ctx>) {
                 let mut q = ctx.thumbs.queue.lock().unwrap();
                 loop {
                     if let Some(j) = q.jobs.pop_back() {
-                        q.held.remove(&(j.path.clone(), j.size.clone()));
                         break j;
                     }
                     q = ctx.thumbs.wake.wait(q).unwrap();
@@ -260,9 +260,12 @@ pub fn start(ctx: Arc<Ctx>) {
             };
             let file = make(&ctx, &job.path, &job.size).unwrap_or_default();
             ctx.out.event("thumb", json!({"path": job.path.to_string_lossy(), "size": job.size, "file": file}));
-            if ctx.thumbs.queue.lock().unwrap().jobs.is_empty() {
-                trim_heap();
-            }
+            let idle = {
+                let mut q = ctx.thumbs.queue.lock().unwrap();
+                q.held.remove(&(job.path, job.size));
+                q.held.is_empty()
+            };
+            if idle { trim_heap(); }
         });
     }
 }

@@ -52,7 +52,8 @@ Item {
         const f = root.pane.folder
         if (f.mode !== "folder" || f.remote) return
         const px = (grid.cellWidth - root.gap) * (root.Window.window?.devicePixelRatio ?? 1)
-        Core.thumbAhead(f.all.filter(e => !e.dir && (e.kind === "image" || e.kind === "video")), Core.thumbSize(px, true))
+        const start = Math.max(0, Math.floor((grid.contentY - grid.originY) / Math.max(1, grid.cellHeight)) * root.columns)
+        Core.thumbAhead(f.all.slice(start, start + 160).filter(e => !e.dir && (e.kind === "image" || e.kind === "video")), Core.thumbSize(px, true))
     }
     Timer { id: aheadSoon; interval: 450; onTriggered: root.ahead() }
     Connections { target: root.pane.folder; function onReset() { aheadSoon.restart() } }
@@ -78,11 +79,12 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         cellWidth: Math.floor(grid.width / root.columns)
         cellHeight: grid.cellWidth
-        cacheBuffer: Math.max(0, grid.cellHeight * 2)
+        cacheBuffer: Math.max(0, grid.cellHeight)
         // Tiles scrolled out are handed to the entries scrolling in, not made again.
         reuseItems: true
         model: root.pane.folder.model
         currentIndex: -1
+        onMovementEnded: aheadSoon.restart()
         delegate: Tile {
             pane: root.pane
             gap: root.gap
