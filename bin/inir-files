@@ -36,6 +36,7 @@ if [ -z "$core" ] || [ ! -x "$core" ]; then
     exit 1
 fi
 export INIR_FILES_CORE=$core
+export QT_LOGGING_RULES="${QT_LOGGING_RULES:+$QT_LOGGING_RULES;}qt.qpa.wayland.textinput.warning=false"
 
 # D-Bus starts the app for org.freedesktop.FileManager1 ("inir-files --service"): it stays in the foreground, as the
 # bus wants, and the call that woke it opens the window. A running instance already serves the name.
