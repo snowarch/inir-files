@@ -198,12 +198,12 @@ Item {
         const files = list.filter(e => !e.dir)
         if (dirs.length === 1 && files.length === 0) { f.go(dirs[0].path); return }
         for (const d of dirs) root.browser.newTab(d.path)
-        if (files.length === 1 && files[0].kind === "executable") { root.askRun(files[0]); return }
+        if (files.length === 1 && (files[0].kind === "executable" || root.isAppImage(files[0]))) { root.askRun(files[0]); return }
         if (files.length > 0) root.openFiles(files.map(e => e.path))
     }
     function openFiles(paths: var): void {
         Core.call("open", { paths: paths, terminal: root.terminalCommand() }, r => {
-            if (r.ok) return
+            if (!root || r.ok) return
             if (r.error === "noapp") root.chooseApp(paths)
             else root.fail(r.error)
         })
@@ -212,14 +212,23 @@ Item {
         Core.call("open", { paths: paths, app: app, terminal: root.terminalCommand() }, r => { if (!r.ok) root.fail(r.error) })
     }
     function chooseApp(paths: var): void { root.sheet(appsSheet, { paths: paths }) }
+    function isAppImage(e: var): bool {
+        return e.mime === "application/vnd.appimage" || e.mime === "application/x-iso9660-appimage"
+    }
+    function runFile(e: var, terminal: bool): void {
+        Core.call("run", { path: e.path, terminal: terminal, terminalCommand: root.terminalCommand(), makeExecutable: root.isAppImage(e) && !e.exec }, r => {
+            if (!root) return
+            if (!r.ok) root.fail(r.error)
+        })
+    }
     function askRun(e: var): void {
         root.sheet(confirmSheet, {
             title: I18n.tr("Run “%1”?", e.name),
-            subtitle: I18n.tr("It is a program. It runs with your rights."),
+            subtitle: root.isAppImage(e) && !e.exec ? I18n.tr("Allow this AppImage to execute and run it with your rights.") : I18n.tr("It is a program. It runs with your rights."),
             choices: [
-                { text: I18n.tr("Open"), run: () => root.openFiles([e.path]) },
-                { text: I18n.tr("Run in terminal"), run: () => Core.call("run", { path: e.path, terminal: true, terminalCommand: root.terminalCommand() }, r => { if (!r.ok) root.fail(r.error) }) },
-                { text: I18n.tr("Run"), kind: "solid", run: () => Core.call("run", { path: e.path, terminal: false }, r => { if (!r.ok) root.fail(r.error) }) }
+                { text: I18n.tr("Open with"), run: () => root.chooseApp([e.path]) },
+                { text: I18n.tr("Run in terminal"), run: () => root.runFile(e, true) },
+                { text: I18n.tr("Run"), kind: "solid", run: () => root.runFile(e, false) }
             ]
         })
     }

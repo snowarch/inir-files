@@ -308,12 +308,9 @@ pub fn open(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     for (id, list) in &groups {
         launch(&apps[id], list, terminal)?;
     }
-    if !leftovers.is_empty() {
-        if let Some(f) = leftovers.first() {
-            // Nothing claims the type: xdg-open may know a portal or a handler we do not.
-            util::spawn_detached(&["xdg-open".into(), f.to_string_lossy().into_owned()], f.parent()).map_err(|e| e.to_string())?;
-        }
-        if leftovers.len() > 1 {
+    for f in &leftovers {
+        let (ok, _) = util::run_status("xdg-open", &[&f.to_string_lossy()]);
+        if !ok {
             return Err("noapp".into());
         }
     }
