@@ -22,6 +22,7 @@ build:
 	$(CARGO) build --release --locked --manifest-path core/Cargo.toml
 
 test:
+	python3 tests/translations.py
 	$(CARGO) test --release --locked --manifest-path core/Cargo.toml
 
 install: build

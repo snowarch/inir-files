@@ -8,20 +8,65 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string locale: (Quickshell.env("LC_ALL") || Quickshell.env("LC_MESSAGES") || Quickshell.env("LANG") || "en").split(".")[0]
-    readonly property string language: root.locale.split("_")[0]
-    // Spanish of every region reads the Latin American catalogue unless its own exists.
-    readonly property var candidates: [root.locale, root.language === "es" ? "es_419" : root.language]
-    property int tried: 0
-    property var catalog: ({})
+    readonly property string shellLanguage: root.configuredLanguage(configFile.text())
+    readonly property string messageLocale: Quickshell.env("LC_ALL") || Quickshell.env("LC_MESSAGES") || Quickshell.env("LANG") || Qt.locale().name
+    readonly property string languagePreferences: Quickshell.env("LANGUAGE") || ""
+    readonly property var supportedLocales: ["es_419"]
+    readonly property string catalogLocale: root.localeCandidates(root.shellLanguage, root.messageLocale, root.languagePreferences)
+        .find(code => root.supportedLocales.includes(code)) ?? ""
+    readonly property var catalog: root.catalogLocale.length > 0 ? root.parseCatalog(catalogFile.text()) : ({})
+
+    function normalizeLocale(value: string): string {
+        const parts = value.trim().split(/[.@]/)[0].replace(/-/g, "_").split("_")
+        if (!/^[a-zA-Z]{2,3}$/.test(parts[0])) return ""
+        const language = parts[0].toLowerCase()
+        const region = parts.length > 1 && /^[a-zA-Z]{2}$|^[0-9]{3}$/.test(parts[1]) ? "_" + parts[1].toUpperCase() : ""
+        return language + region
+    }
+
+    function localeCandidates(configured: string, system: string, preferences: string): var {
+        const automatic = configured === "auto" || configured === ""
+        const plain = system.split(/[.@]/)[0]
+        const requested = automatic
+            ? (plain === "C" || plain === "POSIX" ? ["en"] : preferences.split(":").concat([system]))
+            : [configured]
+        const result = []
+        for (const item of requested) {
+            const code = root.normalizeLocale(item)
+            if (!code) continue
+            const language = code.split("_")[0]
+            if (language === "en") break
+            const sameLanguage = root.supportedLocales.find(locale => locale.split("_")[0] === language)
+            for (const candidate of [code, language, sameLanguage])
+                if (candidate && !result.includes(candidate)) result.push(candidate)
+        }
+        return result
+    }
+
+    function parseCatalog(value: string): var {
+        try { return JSON.parse(value) } catch (e) { return ({}) }
+    }
+
+    function configuredLanguage(value: string): string {
+        const language = root.parseCatalog(value)?.language?.ui
+        return typeof language === "string" ? language : "auto"
+    }
 
     FileView {
-        path: Quickshell.shellPath("i18n/" + root.candidates[root.tried] + ".json")
+        id: configFile
+        blockLoading: true
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/inir/config.json"
+        watchChanges: true
         printErrors: false
-        onLoaded: {
-            try { root.catalog = JSON.parse(text()) } catch (e) { root.catalog = ({}) }
-        }
-        onLoadFailed: if (root.tried + 1 < root.candidates.length) root.tried++
+        onFileChanged: reload()
+
+    }
+
+    FileView {
+        id: catalogFile
+        path: root.catalogLocale.length > 0 ? Quickshell.shellPath("i18n/" + root.catalogLocale + ".json") : ""
+        blockLoading: true
+        printErrors: false
     }
 
     // Untyped on purpose: a typed function drops the arguments its signature does not name.

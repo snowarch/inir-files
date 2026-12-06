@@ -23,6 +23,10 @@ The native file manager of the **iNiR** desktop ecosystem. Built in QML on **qs-
 
 - **File conversion:** Right-click a supported file and choose **Convert to…**. Images use ImageMagick (`magick`), audio and video use FFmpeg, and office documents use LibreOffice when installed. Outputs keep the correct extension and never overwrite another file. Optionally move the original to the trash after a successful conversion. AppImages ask before running or granting execute permission.
 
+## Language
+
+Files follows the UI language selected in iNiR Settings when one is explicitly selected. In Automatic mode, or outside iNiR, it follows the session's message locale and language preferences (LC_ALL, LC_MESSAGES, LANG and LANGUAGE). Spanish locales use the Latin American Spanish catalogue; English is the source and fallback for languages without a catalogue. Date and number formats follow the system locale.
+
 ## Relation to iNiR
 
 iNiR Files is a companion app of [iNiR](https://inir.space), not a hard-coupled shell panel:
