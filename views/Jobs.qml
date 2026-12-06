@@ -37,6 +37,7 @@ Item {
         case "restore": case "untrash": return I18n.tr("Restoring")
         case "extract": return I18n.tr("Extracting")
         case "compress": return I18n.tr("Compressing")
+        case "convert": return I18n.tr("Converting")
         }
         return I18n.tr("Working")
     }
@@ -46,6 +47,7 @@ Item {
         if (j.state === "cancelled") return I18n.tr("Stopped")
         if (j.state === "waiting") return I18n.tr("Waiting for an answer")
         if (j.state === "scan") return I18n.tr("Counting %1", Fmt.items(j.totalFiles || 0))
+        if (j.kind === "convert") return j.current || root.verb(j)
         const parts = [I18n.tr("%1 of %2", Fmt.size(j.bytes || 0), Fmt.size(j.totalBytes || 0))]
         if (j.rate > 0) parts.push(Fmt.rate(j.rate))
         if (j.eta > 0) parts.push(Fmt.eta(j.eta))

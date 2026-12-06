@@ -625,5 +625,18 @@
   "“%1” added to bookmarks": "«%1» agregado a marcadores",
   "“%1” is already there": "«%1» ya está ahí",
   "“%1” made": "«%1» creado",
-  "“%1” needs a password": "«%1» necesita una contraseña"
+  "“%1” needs a password": "«%1» necesita una contraseña",
+  "Convert to…": "Convertir a…",
+  "Convert": "Convertir",
+  "Converting": "Convirtiendo",
+  "“%1” converted": "«%1» convertido",
+  "Quality (1–100)": "Calidad (1–100)",
+  "Width in pixels (optional)": "Ancho en píxeles (opcional)",
+  "Original": "Original",
+  "Move original to trash after conversion": "Mover el original a la papelera al convertir",
+  "The original can be restored from the trash. Existing files are never overwritten.": "Puedes restaurar el original desde la papelera. Los archivos existentes nunca se sobrescriben.",
+  "Save beside the original. Existing files are never overwritten.": "Guardar junto al original. Los archivos existentes nunca se sobrescriben.",
+  "No installed converter supports this format": "Ningún conversor instalado admite este formato",
+  "Conversion failed; the original was kept": "No se pudo convertir; se conservó el original",
+  "Converted, but the original could not safely be moved to the trash": "Se convirtió, pero no se pudo mover el original a la papelera de forma segura"
 }

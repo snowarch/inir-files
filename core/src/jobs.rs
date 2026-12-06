@@ -16,6 +16,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Instant;
 
+#[path = "convert.rs"]
+mod convert;
+pub use convert::formats as conversion_formats;
+
 #[derive(Default)]
 pub struct Registry {
     next: AtomicU64,
@@ -412,6 +416,7 @@ pub fn start(ctx: Arc<Ctx>, op: &str, req: &Value) -> Result<Value, String> {
             "emptytrash" => empty_job(&mut run),
             "extract" => extract_job(&mut run, &sources, Path::new(&dest), req["password"].as_str().unwrap_or("")),
             "compress" => compress_job(&mut run, &sources, Path::new(&dest)),
+            "convert" => convert::job(&mut run, &sources, &req),
             "movepairs" => pairs_job(&mut run, &req["pairs"]),
             _ => run.error(Path::new(""), "unknown"),
         }

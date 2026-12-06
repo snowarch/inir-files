@@ -21,6 +21,8 @@ The native file manager of the **iNiR** desktop ecosystem. Built in QML on **qs-
 - **Everyday LAN & system workflows** with built-in **LocalSend v2.1** nearby file sharing (auto-discovery, send & receive), **Open as Administrator** mode via Polkit (`pkexec`, GUI never runs as root), and a native XDG Desktop Portal file picker.
 - **Media & code folders** that need fast thumbnails, a full-bleed photo gallery (`Ctrl+4`), Miller columns (`Ctrl+3`), rich previews (Markdown, code, PDF, video, audio, EXIF/HDR metadata) and an instant disk-space lens (`Ctrl+Shift+U`).
 
+- **File conversion:** Right-click a supported file and choose **Convert to…**. Images use ImageMagick (`magick`), audio and video use FFmpeg, and office documents use LibreOffice when installed. Outputs keep the correct extension and never overwrite another file. Optionally move the original to the trash after a successful conversion. AppImages ask before running or granting execute permission.
+
 ## Relation to iNiR
 
 iNiR Files is a companion app of [iNiR](https://inir.space), not a hard-coupled shell panel:

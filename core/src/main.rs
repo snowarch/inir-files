@@ -199,7 +199,7 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
             ctx.cancel(req["token"].as_str().unwrap_or(""));
             Ok(json!({}))
         }
-        "copy" | "move" | "duplicate" | "link" | "trash" | "delete" | "restore" | "untrash" | "purge" | "emptytrash" | "extract" | "compress" | "movepairs" => jobs::start(ctx.clone(), &op, &req),
+        "copy" | "move" | "duplicate" | "link" | "trash" | "delete" | "restore" | "untrash" | "purge" | "emptytrash" | "extract" | "compress" | "convert" | "movepairs" => jobs::start(ctx.clone(), &op, &req),
         "job_cancel" => {
             let jid = req["job"].as_u64().unwrap_or(0);
             if jid >= admin::ADMIN_JOB_BASE {
@@ -241,6 +241,7 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
         "connect_answer" => remote::answer(ctx, &req),
         "recent" => Ok(places::recent(ctx)),
         "watch" => Ok(watch::set(ctx, &req)),
+        "convert_formats" => Ok(jobs::conversion_formats(ctx, &req)),
         "apps" => Ok(apps::apps_op(ctx, &req)),
         "all_apps" => Ok(apps::all_apps_op()),
         "open" => apps::open(ctx, &req),

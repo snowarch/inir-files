@@ -233,15 +233,19 @@ Item {
         })
     }
     // The apps for a kind of file, the usual one first; Core answers before the menu shows.
+    function pathsForConversion(list: var): string {
+        return list.length === 1 && !list[0].dir ? list[0].path : ""
+    }
     function withApps(list: var, done: var): void {
         const files = list.filter(e => !e.dir || list.length === 1)
         const mime = files.length > 0 && files.every(e => e.mime === files[0].mime) ? files[0].mime : ""
         if (mime.length === 0) { done([]); return }
-        Core.call("apps", { mime: mime }, r => {
+        Core.call("apps", { mime: mime, path: pathsForConversion(list) }, r => {
+            if (!root) return
             if (!r.ok) { done([]); return }
             const paths = list.map(e => e.path)
             const apps = r.apps.slice(0, 12).map(a => ({ text: a.name, icon: a.icon ? Quickshell.iconPath(a.icon, true) : "", glyph: "apps", checked: a.id === r.default, run: () => root.openWith(paths, a.id) }))
-            done(apps)
+            done(apps, r.conversion)
         })
     }
     function openWithEntries(list: var, apps: var): var {
@@ -579,7 +583,8 @@ Item {
             ], x, y)
             return
         }
-        root.withApps(list, apps => {
+        root.withApps(list, (apps, conversion) => {
+            if (!root) return
             const dirs = list.filter(e => e.dir)
             const archives = list.filter(e => e.kind === "archive")
             const writable = f.mode !== "folder" || f.writable
@@ -590,6 +595,7 @@ Item {
                 if (one) out.push({ text: I18n.tr("Open in new window"), glyph: "open_in_browser", run: () => root.browser.newWindow(one.path) })
             }
             if (dirs.length === 0 || one) out.push({ text: I18n.tr("Open with"), glyph: "apps", sub: root.openWithEntries(list, apps) })
+            if (one && !root.browser.chooser && !f.admin && conversion?.formats?.length > 0) out.push({ text: I18n.tr("Convert to…"), glyph: "transform", enabled: writable, run: () => root.sheet(convertSheet, { path: one.path, formats: conversion.formats, mediaKind: conversion.kind, canReplace: !one.link }) })
             if (one && (one.kind === "image" || one.kind === "video")) out.push({ text: I18n.tr("Set as wallpaper"), glyph: "wallpaper", run: () => root.setWallpaper(one.path) })
             if (f.mode === "search" || f.mode === "recent" || f.mode === "start") out.push({ text: I18n.tr("Show in folder"), glyph: "folder_open", enabled: !!one, run: () => { f.focusPath = one.path; f.go(Fmt.parent(one.path)) } })
             out.push({ separator: true })
@@ -705,6 +711,17 @@ Item {
                 Toast.fail(errors.length === 1 ? Fmt.name(first.path) + ": " + Errors.text(first.error) : I18n.n("%1 item failed", "%1 items failed", errors.length) + " · " + Errors.text(first.error))
                 return
             }
+            if (j.kind === "convert" && j.state === "done" && j.created?.length > 0) {
+                const path = j.created[0]
+                Toast.show(I18n.tr("“%1” converted", Fmt.name(path)), I18n.tr("Show in folder"), () => {
+                    if (!root || !root.browser.activePane) return
+                    const f = root.browser.activePane.folder
+                    f.focusPath = path
+                    if (f.path === Fmt.parent(path) && f.mode === "folder") f.reload()
+                    else f.go(Fmt.parent(path))
+                })
+                return
+            }
             if (j.state === "done" && note && note.say) {
                 // Undo files its step on the same event; the toast offers it once that has run.
                 Qt.callLater(() => Toast.show(note.say, note.undoable !== false && Undo.can ? I18n.tr("Undo") : "", note.undoable !== false ? () => root.undo() : null))
@@ -717,6 +734,7 @@ Item {
     Component { id: propertiesSheet; PropertiesSheet { browser: root.browser } }
     Component { id: renameSheet; RenameSheet {} }
     Component { id: appsSheet; AppsSheet {} }
+    Component { id: convertSheet; ConvertSheet { ops: root } }
     Component { id: compressSheet; CompressSheet { ops: root } }
     Component { id: passwordSheet; PasswordSheet { ops: root } }
     Component { id: selectSheet; SelectSheet {} }

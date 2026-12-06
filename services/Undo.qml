@@ -60,7 +60,7 @@ Singleton {
     function reverse(j: var, what: var): var {
         const created = j.created ?? [], moved = j.moved ?? [], trashed = j.trashed ?? []
         switch (j.kind) {
-        case "copy": case "duplicate": case "link": case "extract": case "compress":
+        case "copy": case "duplicate": case "link": case "extract": case "compress": case "convert":
             return created.length > 0 ? { job: true, what: what ?? "copy", op: "trash", args: { paths: created } } : null
         case "restore": case "untrash":
             return created.length > 0 ? { job: true, what: what ?? "restore", op: "trash", args: { paths: created } } : null

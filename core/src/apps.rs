@@ -194,7 +194,8 @@ pub fn apps_op(ctx: &Ctx, req: &Value) -> Value {
     let mime = req["mime"].as_str().unwrap_or("");
     let (default, ids) = for_mime(ctx, mime, &apps);
     let list: Vec<Value> = ids.iter().filter_map(|id| apps.get(id)).filter(|a| !a.hidden || Some(&a.id) == default.as_ref()).map(app_json).collect();
-    json!({"default": default, "apps": list})
+    let conversion = crate::jobs::conversion_formats(ctx, req);
+    json!({"default": default, "apps": list, "conversion": conversion})
 }
 
 pub fn all_apps_op() -> Value {
@@ -508,6 +509,15 @@ pub fn wallpaper(req: &Value) -> Result<Value, String> {
 
 pub fn run(req: &Value) -> Result<Value, String> {
     let path = PathBuf::from(req["path"].as_str().unwrap_or(""));
+    if req["makeExecutable"].as_bool().unwrap_or(false) {
+        use std::os::unix::fs::PermissionsExt;
+        let meta = fs::metadata(&path).map_err(|e| crate::list::error_code(&e))?;
+        if !meta.is_file() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("appimage")) {
+            return Err("badname".into());
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(meta.permissions().mode() | 0o100))
+            .map_err(|e| crate::list::error_code(&e))?;
+    }
     if req["terminal"].as_bool().unwrap_or(false) {
         return terminal(&json!({"dir": path.parent().map(|p| p.to_string_lossy().into_owned()), "terminal": req["terminalCommand"], "command": [path.to_string_lossy()]}));
     }
