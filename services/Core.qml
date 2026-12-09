@@ -200,6 +200,8 @@ Singleton {
     }
     // Folders on screen in any window, counted: the core watches each while one pane still shows it.
     property var watchCount: ({})
+    property bool watchInFlight: false
+    property bool watchRefresh: false
     function holdWatch(path: string): void {
         if (path.length === 0) return
         const m = Object.assign({}, root.watchCount)
@@ -214,7 +216,29 @@ Singleton {
         root.watchCount = m
         watchSync.restart()
     }
-    Timer { id: watchSync; interval: 50; onTriggered: root.call("watch", { paths: Object.keys(root.watchCount) }) }
+    function syncWatches(): void {
+        if (!root.ready || root.watchInFlight) return
+        const paths = Object.keys(root.watchCount)
+        root.watchInFlight = true
+        // The core handles watch requests on worker threads. Do not let an
+        // older request finish after a newer one and restore obsolete watches.
+        root.call("watch", { paths: paths }, reply => {
+            root.watchInFlight = false
+            if (!root.ready) return
+            const current = Object.keys(root.watchCount)
+            if (current.length !== paths.length || paths.some(p => root.watchCount[p] === undefined)) {
+                watchSync.restart()
+                return
+            }
+            if (reply.ok && root.watchRefresh) {
+                root.watchRefresh = false
+                // Files changed during the outage may never emit an inotify
+                // event. Refresh after the replacement watches are installed.
+                root.changed(paths)
+            }
+        })
+    }
+    Timer { id: watchSync; interval: 50; onTriggered: root.syncWatches() }
 
     // Files cut in any window wait here for the next paste, which moves them.
     property var cutPaths: ({})
@@ -348,9 +372,11 @@ Singleton {
         }
         switch (m.event) {
         case "ready":
-            root.ready = true
             for (const l of root.queue) proc.write(l)
             root.queue = []
+            // Ready listeners can send requests immediately. Flush older
+            // requests first so they cannot be overtaken by those listeners.
+            root.ready = true
             root.refreshPlaces()
             watchSync.restart()
             if (Prefs.localsend === true) root.syncLocalSend()
@@ -406,10 +432,19 @@ Singleton {
             onRead: data => root.line(data)
         }
         onExited: (code, status) => {
-            root.ready = false
-            root.adminActive = false
+            // Requests from the failed generation have no known outcome.
+            // Never replay them after reporting failure (especially jobs).
             const w = root.waiting
             root.waiting = ({})
+            root.queue = []
+            if (root.ready) {
+                root.watchRefresh = true
+                root.dropListCache(null)
+            }
+            watchSync.stop()
+            root.watchInFlight = false
+            root.ready = false
+            root.adminActive = false
             for (const id in w) w[id]({ id: Number(id), ok: false, error: "core" })
             root.crashes++
             if (root.crashes < 6) restart.start()
