@@ -53,6 +53,15 @@ jobs:
           pattern: inir-files-*
           path: out
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" out/*.tar.gz out/*.sha256 --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+      - run: |
+          # Tags from the testing branch must not become the latest stable release.
+          relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          flags=()
+          case "$relation" in
+            identical|behind) ;;
+            ahead|diverged) flags+=(--prerelease) ;;
+            *) echo "Unknown main ancestry: $relation"; exit 1 ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" out/*.tar.gz out/*.sha256 --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
