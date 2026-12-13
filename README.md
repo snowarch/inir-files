@@ -8,7 +8,7 @@ The native file manager of the **iNiR** desktop ecosystem. Built in QML on **qs-
 <summary>Light mode & built-in Disk Space Analyzer</summary>
 
 ![iNiR Files light workspace with syntax-highlighted Rust preview](docs/shots/workspace-light.webp)
-![Multi-core disk space analyzer](docs/shots/disk-space.webp)
+![Multi-core disk space analyzer](docs/shots/disk-space.png)
 
 </details>
 
@@ -68,36 +68,19 @@ iNiR Files is a companion app of [iNiR](https://inir.space), not a hard-coupled 
 
 One `qs` process hosts every open window; launching `inir-files PATH` hands paths to the running instance over IPC. All disk I/O, recursive walks, thumbnail generation, media probing, Markdown rendering, LocalSend transfers and file jobs run off the UI thread in Rust. Elevated operations run inside an isolated Polkit helper over a private pipe so the Wayland GUI never runs as root.
 
-## Speed & comparison
+## Measurements · 2026-12-13
 
-Measured locally on Linux (x86_64):
+Local development build after v0.2.4, Ryzen 7 5700G, Linux 7.3 x86_64, tmpfs. These times include transport and JSON decoding in the test client. They exclude window rendering.
 
-| Workload | Result |
-|---|---|
-| Thumbnails (1,000 JPEG + 200 PNG + 30 MP4) | **258 / s**; first 60 ready in **164 ms** (**12–20 ms** with EXIF thumb) |
-| Parallel fuzzy name search (`hpq` → `HomePane.qml`) | **6 ms** across 1,230 entries (multi-core work-stealing) |
-| Parallel disk space scan (`space_map`, 534 MB / 35 subtrees) | **291 ms** streamed live |
-| Miller columns reuse (24 navigation steps) | **507** delegates created (down from 1,831); cached revisit instant |
-| In-folder fuzzy filter (`Ctrl+/`) & Command Palette (`Ctrl+K`) | **< 1 ms** (in-memory, zero disk I/O) |
-| Back / Forward folder revisits | **Instant** (LRU listing cache + silent disk revalidation) |
-| Memory management | Uncached unique thumbnails, lazy split pane, inactive tab view unload after 5 s, glibc arena trim |
+| Workload | Median |
+|---|---:|
+| List and naturally sort 10,000 entries | **51.67 ms** (87.96 ms on v0.2.4) |
+| Find `HomePane.qml` with `hpq` among the same entries | 5.42 ms |
+| Analyze space and return the largest 80 of 10,000 entries | 14.17 ms |
+| Generate 1,230 thumbnails at 256 px with a fresh cache | 177.6/s |
+| First 60 thumbnails, mixed set / JPEGs with embedded thumbnails | 239.5 / 26.0 ms |
 
-### Honest comparison
-
-| Capability | iNiR Files | Dolphin | Nautilus | Thunar |
-|---|---|---|---|---|
-| Live iNiR palette / fonts / rounding sync | Native | Manual theme | Manual theme | Manual theme |
-| Native LocalSend v2.1 (discover, send, receive) | Built-in | No | No | No |
-| Open as Administrator (Polkit, non-root GUI) | Built-in (`admin://`) | Via `kio-admin` | Via `admin://` GVfs | No (root GUI) |
-| Native XDG Desktop Portal FileChooser | Built-in | Via `xdg-desktop-portal-kde` | Via `xdg-desktop-portal-gtk` | No |
-| Tiling-WM tab tear-off & split-pane detach | Built-in | Partial | Partial | No |
-| Command & Jump Palette (`Ctrl+K`) | Built-in | No | No | No |
-| Built-in multi-core Disk Space Analyzer | Built-in | Via Filelight | Via Baobab | No |
-| Miller Columns + Full-bleed Gallery (`Ctrl+3`/`4`) | Built-in | No | No | No |
-| Quick Look (`Space`: PDF, MD, code, media, fonts) | Built-in | Limited | Via Sushi | No |
-| Per-folder view memory | Built-in | Built-in | No | No |
-| Startup RAM footprint | ~200–310 MB (Qt/QML) | ~90–140 MB | ~70–110 MB | ~35–55 MB |
-| Plugin / third-party extension ecosystem | Minimal by design | Extensive | Extensions | Plugins |
+[Reproduce the measurements](docs/performance.md) for the core, the QML folder filter and the media fixture. The filter works on the current pane's listing. Back and Forward can reuse cached listings while the core checks them against disk.
 
 ## Highlights & shortcuts
 
@@ -110,12 +93,26 @@ Measured locally on Linux (x86_64):
 - **Zero root GUI:** Authenticates once through your desktop Polkit agent (`pkexec`), runs a strictly scoped elevated file helper over a private pipe, and exits automatically on **Exit** or after 15 minutes idle.
 - **Everywhere you need it:** Appears on permission-denied folders (such as `/root`), folder context menus, the `...` menu, Command Palette, and `admin:///path` in the path bar, with an amber warning banner while active.
 
+### Working with a large folder
+
+**Ctrl+/** filters names in this pane. Type without accents, then use Down or Enter to select the first match or Up for the last. Esc clears the filter and keeps visible selections. Entries hidden by the filter drop out of the selection.
+
+**Ctrl+Shift+U** shows allocated file space on the current filesystem. The summary counts all immediate entries measured. The list shows the largest 80 and reports the space used by the rest. Inaccessible entries are flagged. Hard links share one allocation, assigned to the first child in filename order. Removing a link may leave the data on disk.
+
+Use the arrows and Enter to inspect a folder or reveal a file. Backspace or Alt+Up returns to the parent within the scan. F5 scans again. Moving an item to the trash from this view refreshes the results when the job finishes.
+
+### Search behavior
+
+Name search is case- and accent-insensitive, with exact names and stems ahead of prefixes, word starts, substrings and fuzzy matches. Wildcards support `*` and `?`. Recursive searches skip heavy build and cache directories by default; enable **Heavy folders** to include them. Hidden entries follow the window's hidden-files setting. The indexed scope uses the existing plocate database for filenames; choose Home or a folder to search file contents with ripgrep. Name search retains up to 3,000 best matches by relevance. Content search is limited to 3,000 matches.
+
+Use Up/Down to select a result, Enter to open it, Ctrl+Enter to open its folder in a new tab, and Alt+Enter to reveal it in its folder. Escape clears the query, then closes search.
+
 ### Keyboard shortcuts
 
 | Shortcut | Action |
 |---|---|
 | `Ctrl+K` / `Ctrl+P` | Command & Jump Palette (`Enter` open, `Ctrl+Enter` new tab, `Alt+Enter` new tiled window) |
-| `Ctrl+/` | Instant in-folder fuzzy filter (zero disk I/O) |
+| `Ctrl+/` | Filter the current listing by name |
 | `Ctrl+F` | Search by name, wildcard or file contents (`ripgrep`); choose folder, subfolders, Home or indexed locations; filter by type, modified date and size; order results |
 | `Ctrl+Shift+U` | Multi-core Disk Space Analyzer with drill-down and trash |
 | `Ctrl+1` / `2` / `3` / `4` | Grid, List, Miller Columns, full-bleed Gallery (remembered per folder) |
@@ -123,7 +120,7 @@ Measured locally on Linux (x86_64):
 | `F3` | Split view (detach either side into a new window from its header) |
 | `Ctrl+T` / `Ctrl+Shift+D` / `Ctrl+Alt+W` | New tab (or click `+` in the top bar), duplicate tab, detach tab to new tiled window |
 | `Ctrl+Shift+PgUp` / `PgDown` | Reorder tabs by keyboard |
-| `Ctrl+Scroll` / `Ctrl+=` / `-` / `0` | Per-pane zoom (never stalls other windows) |
+| `Ctrl+Scroll` / `Ctrl+=` / `-` / `0` | Per-pane zoom |
 | `F2` / `Ctrl+S` | Inline rename (single) or batch rename sheet (multi); select by pattern |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Multi-step Undo / Redo for copy, move, rename, new item, trash |
 | `F9` / `Ctrl+I` / `Ctrl+,` | Toggle Places sidebar, Preview aside, Settings |
@@ -132,16 +129,15 @@ Measured locally on Linux (x86_64):
 
 - **Requires `qs-rs`:** Does not run on stock upstream Quickshell; requires `qs-rs` (shipped with iNiR).
 - **Wayland-first:** Designed for Wayland compositors (Niri, Umbriel and wlroots/Smithay compositors); X11 is unsupported.
-- **Qt/QML memory floor:** Because it renders on Qt Quick (`qs-rs`), baseline RSS (~240–310 MB for the shared process) is higher than pure-GTK/C managers like Thunar.
 - **Optional external tools for exotic formats:** AVIF, HEIC, JPEG XL, RAW images and PDF rendering rely on `magick` (ImageMagick) and `pdftoppm`/`pdfinfo` (poppler) when present, until `kimageformats` / `QtPdf` are bundled in `qs-rs`.
 - **Remote mounts & secrets:** SFTP/SMB/FTP/WebDAV/NFS connections require `gio` and `gvfsd-fuse`; password storage depends on the desktop keyring.
 - **Hardware gestures:** Touchpad swipe and long-press touch menus are implemented and tested synthetically, not yet tuned across all laptop touchpads.
 
 ## Install, update & build
 
-### On iNiR (automatic, no commands needed)
+### On iNiR
 
-iNiR delivers and updates iNiR Files automatically via `inir update` (and `inir setup extras`). To make it your system-wide default file manager (including browser "Show in folder" links), flip **Settings → Default file manager** inside the app.
+The iNiR base pins the Files bundle in `sdata/prebuilt.json`. Use `inir update` for the version on your channel. To make it your system-wide default file manager (including browser "Show in folder" links), flip **Settings → Default file manager** inside the app.
 
 ### Standalone (prebuilt release, x86_64 & aarch64)
 
@@ -169,6 +165,8 @@ make test
 qs check -p shell.qml
 # JSONL integration checks (requires ripgrep and an isolated D-Bus session)
 dbus-run-session -- python3 tests/search_protocol.py
+python3 tests/folder_filter.py
+python3 tests/core_restart.py
 ```
 
 `make install` installs the launcher (`$(PREFIX)/bin/inir-files`), Rust engine (`$(PREFIX)/libexec/inir-files-core`), QML app (`$(PREFIX)/share/inir-files/`), `.desktop` entry, and D-Bus `org.freedesktop.FileManager1` service with `Exec=` rewritten to `$(BINDIR)/inir-files --service`. Standard `DESTDIR` is supported.
@@ -179,7 +177,8 @@ dbus-run-session -- python3 tests/search_protocol.py
 |---|---|
 | `ffmpeg`, `ffprobe` or `ffmpegthumbnailer` | Video thumbnails and stream metadata (including HDR10/HLG/Dolby Vision) |
 | `pdftoppm`, `pdfinfo` (poppler) | PDF page previews and document facts |
-| `magick` (ImageMagick) | AVIF, HEIC, JPEG XL and camera RAW previews |
+| `magick` (ImageMagick) | Image conversion and AVIF, HEIC, JPEG XL and camera RAW previews |
+| LibreOffice | Document conversion |
 | `rg` (ripgrep) | Fast literal text search in non-binary files up to 50 MB |
 | `plocate` | Optional indexed filename search (refresh the system index with `updatedb`) |
 | `7z`, `bsdtar` | Archive inspection, compression (zip, 7z, tar.zst/xz/gz) and extraction |
@@ -190,10 +189,3 @@ dbus-run-session -- python3 tests/search_protocol.py
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.
-
-
-### Search behavior
-
-Name search is case- and accent-insensitive, with exact names and stems ahead of prefixes, word starts, substrings and fuzzy matches. Wildcards support `*` and `?`. Recursive searches skip heavy build and cache directories by default; enable **Heavy folders** to include them. Hidden entries follow the window's hidden-files setting. The indexed scope uses the existing plocate database for filenames; choose Home or a folder to search file contents with ripgrep. Name search retains up to 3,000 best matches by relevance. Content search is limited to 3,000 matches.
-
-Use Up/Down to select a result, Enter to open it, Ctrl+Enter to open its folder in a new tab, and Alt+Enter to reveal it in its folder. Escape clears the query, then closes search.
