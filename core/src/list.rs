@@ -225,14 +225,15 @@ pub fn list(ctx: &Arc<Ctx>, req: &Value) -> Result<(Value, Option<Counts>), Stri
             follow = Some(Counts { folder: path.to_string_lossy().into_owned(), dirs, hidden: show_hidden });
         }
     }
-    let reply = json!({
+    let mut reply = json!({
         "path": path.to_string_lossy(),
-        "entries": entries,
         "hidden": hidden,
         "writable": util::can_write(&path),
         "space": {"total": total, "free": free},
         "remote": remote,
     });
+    // Move the rows into the reply instead of serializing a second copy of every role.
+    reply["entries"] = Value::Array(entries);
     Ok((reply, follow))
 }
 

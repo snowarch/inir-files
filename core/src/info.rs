@@ -343,132 +343,156 @@ pub fn dirsize(ctx: &Ctx, token: &str, paths: Vec<PathBuf>, stop: Arc<AtomicBool
     ctx.out.event("dirsize", json!({"token": token, "size": size, "files": files, "dirs": dirs, "done": true}));
 }
 
-/// Computes disk usage of every immediate child of `root` in parallel across CPU cores, staying on `root`'s filesystem,
-/// and streams sorted progress events so the UI can show a live space breakdown.
-pub fn space_map(ctx: &Ctx, token: &str, root: PathBuf, stop: Arc<AtomicBool>) {
-    let root_dev = fs::symlink_metadata(&root).map(|m| m.dev()).ok();
-    let Ok(rd) = fs::read_dir(&root) else {
-        ctx.out.event("space_map", json!({"token": token, "path": root.to_string_lossy(), "total": 0, "items": [], "done": true, "error": "denied"}));
-        return;
-    };
+#[derive(Default)]
+struct Usage {
+    size: u64,
+    files: u64,
+    skipped: u64,
+    // Only multiply linked files need bookkeeping. All entries are on the root device.
+    links: std::collections::HashMap<u64, u64>,
+}
 
-    struct Child {
-        name: String,
-        path: PathBuf,
-        dir: bool,
-        size: u64,
-        files: u64,
+impl Usage {
+    fn file(&mut self, m: &fs::Metadata) {
+        self.files += 1;
+        let bytes = m.blocks() * 512;
+        if m.nlink() > 1 {
+            self.links.insert(m.ino(), bytes);
+        } else {
+            self.size += bytes;
+        }
     }
+}
 
-    let mut files_direct: Vec<Child> = Vec::new();
-    let mut dirs_todo: Vec<(String, PathBuf)> = Vec::new();
-    let mut seen_root = std::collections::HashSet::new();
+struct Child {
+    path: PathBuf,
+    dir: bool,
+    size: u64,
+    files: u64,
+}
 
-    for de in rd.flatten() {
-        let path = de.path();
-        let name = de.file_name().to_string_lossy().into_owned();
-        let Ok(m) = fs::symlink_metadata(&path) else { continue };
-        if let Some(rdev) = root_dev {
-            if m.dev() != rdev {
-                continue;
+#[derive(Default)]
+struct Breakdown {
+    items: Vec<Child>,
+    owners: std::collections::HashMap<u64, (usize, u64)>,
+    total: u64,
+    skipped: u64,
+}
+
+impl Breakdown {
+    fn add(&mut self, path: PathBuf, dir: bool, usage: Usage) {
+        self.skipped += usage.skipped;
+        self.total += usage.size;
+        let mut size = usage.size;
+        // Attribute each inode to the lexically first child, independent of worker completion order.
+        for (ino, bytes) in usage.links {
+            let index = self.items.len();
+            let (owner, allocated) = self.owners.entry(ino).or_insert((index, bytes));
+            if *owner == index {
+                self.total += bytes;
+                size += bytes;
+            } else if path < self.items[*owner].path {
+                self.items[*owner].size -= *allocated;
+                *owner = index;
+                size += *allocated;
             }
         }
+        self.items.push(Child { path, dir, size, files: usage.files });
+    }
+
+    fn snapshot(&self, token: &str, root: &Path, done: bool) -> Value {
+        const LIMIT: usize = 80;
+        let mut ranked: Vec<_> = self.items.iter().collect();
+        let order = |a: &&Child, b: &&Child| b.size.cmp(&a.size).then_with(|| a.path.as_os_str().cmp(b.path.as_os_str()));
+        if ranked.len() > LIMIT {
+            ranked.select_nth_unstable_by(LIMIT, order);
+            ranked.truncate(LIMIT);
+        }
+        ranked.sort_unstable_by(order);
+        let payload: Vec<_> = ranked.iter().map(|c| json!({
+            "name": util::name_of(&c.path), "path": c.path.to_string_lossy(),
+            "dir": c.dir, "size": c.size, "files": c.files
+        })).collect();
+        json!({"token": token, "path": root.to_string_lossy(), "total": self.total, "items": payload,
+               "count": self.items.len(), "skipped": self.skipped, "hasLinks": !self.owners.is_empty(), "done": done})
+    }
+}
+
+/// Measure allocated file blocks on one filesystem. Follow an explicitly opened root symlink only.
+pub fn space_map(ctx: &Ctx, token: &str, root: PathBuf, stop: Arc<AtomicBool>) {
+    let opened = fs::metadata(&root).and_then(|m| fs::read_dir(&root).map(|rd| (m.dev(), rd)));
+    let (dev, rd) = match opened {
+        Ok(pair) => pair,
+        Err(e) => {
+            ctx.out.event("space_map", json!({"token": token, "path": root.to_string_lossy(), "total": 0,
+                "items": [], "count": 0, "done": true, "error": crate::list::error_code(&e)}));
+            return;
+        }
+    };
+    let mut result = Breakdown::default();
+    let mut dirs = Vec::new();
+    for de in rd {
+        if stop.load(Ordering::Relaxed) { return; }
+        let Ok(de) = de else { result.skipped += 1; continue };
+        let Ok(m) = de.metadata() else { result.skipped += 1; continue };
+        if m.dev() != dev { continue; }
         if m.is_dir() {
-            dirs_todo.push((name, path));
+            dirs.push(de.path());
         } else {
-            let bytes = if m.nlink() > 1 && !seen_root.insert((m.dev(), m.ino())) { 0 } else { m.blocks() * 512 };
-            files_direct.push(Child { name, path, dir: false, size: bytes, files: 1 });
+            let mut usage = Usage::default();
+            usage.file(&m);
+            result.add(de.path(), false, usage);
         }
     }
 
-    let results = std::sync::Mutex::new(files_direct);
-    let next_idx = std::sync::atomic::AtomicUsize::new(0);
-    let last_emit = std::sync::Mutex::new(std::time::Instant::now());
+    let results = std::sync::Mutex::new((result, std::time::Instant::now()));
+    let next = std::sync::atomic::AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8);
-
-    let emit = |done: bool| {
-        let mut items = results.lock().unwrap();
-        items.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
-        let total: u64 = items.iter().map(|c| c.size).sum();
-        let payload: Vec<Value> = items
-            .iter()
-            .take(80)
-            .map(|c| json!({"name": c.name, "path": c.path.to_string_lossy(), "dir": c.dir, "size": c.size, "files": c.files}))
-            .collect();
-        ctx.out.event(
-            "space_map",
-            json!({"token": token, "path": root.to_string_lossy(), "total": total, "items": payload, "count": items.len(), "done": done}),
-        );
-    };
-
     std::thread::scope(|s| {
-        for _ in 0..workers {
-            let dirs_todo = &dirs_todo;
-            let next_idx = &next_idx;
-            let results = &results;
-            let last_emit = &last_emit;
-            let stop = &stop;
-            let emit = &emit;
-            s.spawn(move || loop {
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
-                let i = next_idx.fetch_add(1, Ordering::Relaxed);
-                let Some((name, path)) = dirs_todo.get(i) else { return };
-                let (size, files) = measure_tree(path, root_dev, stop);
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
-                results.lock().unwrap().push(Child { name: name.clone(), path: path.clone(), dir: true, size, files });
-                let should_emit = {
-                    let mut t = last_emit.lock().unwrap();
-                    if t.elapsed().as_millis() >= 140 {
-                        *t = std::time::Instant::now();
-                        true
-                    } else {
-                        false
+        for _ in 0..workers.min(dirs.len()) {
+            s.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    let Some(path) = dirs.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                    let usage = measure_tree(path, dev, &stop);
+                    if stop.load(Ordering::Relaxed) { return; }
+                    let mut state = results.lock().unwrap();
+                    state.0.add(path.clone(), true, usage);
+                    if state.1.elapsed().as_millis() >= 140 {
+                        state.1 = std::time::Instant::now();
+                        ctx.out.event("space_map", state.0.snapshot(token, &root, false));
                     }
-                };
-                if should_emit {
-                    emit(false);
                 }
             });
         }
     });
-
     if !stop.load(Ordering::Relaxed) {
-        emit(true);
+        ctx.out.event("space_map", results.into_inner().unwrap().0.snapshot(token, &root, true));
     }
 }
 
-fn measure_tree(root: &Path, root_dev: Option<u64>, stop: &AtomicBool) -> (u64, u64) {
-    let mut size = 0u64;
-    let mut files = 0u64;
-    let mut seen = std::collections::HashSet::new();
+fn measure_tree(root: &Path, dev: u64, stop: &AtomicBool) -> Usage {
+    let mut usage = Usage::default();
+    // Only queue directories. A wide folder of files needs no stack of individual filenames.
     let mut stack = vec![root.to_path_buf()];
     while let Some(p) = stack.pop() {
-        if stop.load(Ordering::Relaxed) {
-            return (size, files);
-        }
-        let Ok(m) = fs::symlink_metadata(&p) else { continue };
-        if let Some(rdev) = root_dev {
-            if m.dev() != rdev {
-                continue;
+        if stop.load(Ordering::Relaxed) { break; }
+        // A queued directory may have been replaced by a link or a mount during this scan.
+        let Ok(meta) = fs::symlink_metadata(&p) else { usage.skipped += 1; continue };
+        if !meta.is_dir() || meta.dev() != dev { usage.skipped += 1; continue; }
+        let Ok(rd) = fs::read_dir(p) else { usage.skipped += 1; continue };
+        for de in rd {
+            if stop.load(Ordering::Relaxed) { return usage; }
+            let Ok(de) = de else { usage.skipped += 1; continue };
+            let Ok(m) = de.metadata() else { usage.skipped += 1; continue };
+            if m.dev() != dev { continue; }
+            if m.is_dir() {
+                stack.push(de.path());
+            } else {
+                usage.file(&m);
             }
-        }
-        if m.nlink() > 1 && !m.is_dir() && !seen.insert((m.dev(), m.ino())) {
-            continue;
-        }
-        if m.is_dir() {
-            if let Ok(rd) = fs::read_dir(&p) {
-                stack.extend(rd.flatten().map(|d| d.path()));
-            }
-        } else {
-            files += 1;
-            size += m.blocks() * 512;
         }
     }
-    (size, files)
+    usage
 }
 
 pub fn checksum(ctx: &Ctx, token: &str, path: &Path, algo: &str, stop: Arc<AtomicBool>) {

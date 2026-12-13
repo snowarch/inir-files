@@ -121,6 +121,49 @@ def main():
             listing = receive(lambda m: m.get("id") == request)
             assert listing["ok"] and listing["hidden"] == 4
             assert not any(e["hidden"] for e in listing["entries"])
+            def space(path):
+                token = f"space-{serial}"
+                send("space_map", token=token, path=str(path))
+                return receive(lambda m: m.get("token") == token and m.get("done"))
+
+            disk = base / "disk"
+            for folder in ("a", "b", "empty"):
+                (disk / folder).mkdir(parents=True)
+            shared = disk / "a" / "data"
+            shared.write_bytes(b"x" * 65536)
+            os.link(shared, disk / "b" / "link")
+            os.link(shared, disk / "b" / "second")
+            os.link(shared, disk / "link")
+            (disk / "b" / "loop").symlink_to(disk)
+            allocated = shared.stat().st_blocks * 512
+            link_size = (disk / "b" / "loop").lstat().st_blocks * 512
+            for _ in range(4):
+                result = space(disk)
+                assert result["total"] == allocated + link_size
+                assert result["hasLinks"] and result["skipped"] == 0
+                assert {e["name"]: e["size"] for e in result["items"]} == {
+                    "a": allocated, "b": link_size, "empty": 0, "link": 0
+                }
+            assert space(disk / "b")["total"] == allocated + link_size
+            assert space(disk / "empty")["count"] == 0
+            assert space(disk / "missing")["error"] == "missing"
+            assert space(shared)["error"] == "notdir"
+            for i in range(100):
+                (disk / f"small-{i:03}").write_bytes(b"x")
+            result = space(disk)
+            assert result["count"] == 104 and len(result["items"]) == 80
+            assert result["total"] == allocated + link_size + sum(
+                path.stat().st_blocks * 512 for path in disk.glob("small-*")
+            )
+            assert result["items"] == sorted(result["items"], key=lambda e: (-e["size"], e["name"]))
+            if os.geteuid() != 0:
+                (disk / "empty").chmod(0)
+                try:
+                    assert space(disk)["skipped"] == 1
+                    assert space(disk / "empty")["error"] == "denied"
+                finally:
+                    (disk / "empty").chmod(0o700)
+            print("Disk space protocol checks passed")
             for i in range(30):
                 token = f"cancel-{i}"
                 send("search", token=token, root=str(root), query="*.txt")

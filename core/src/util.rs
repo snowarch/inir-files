@@ -137,39 +137,28 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
 
 /// The order a person expects: case and accents set aside, digit runs compared as numbers.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let (fa, fb) = (fold(a), fold(b));
-    let (mut ia, mut ib) = (fa.chars().peekable(), fb.chars().peekable());
-    loop {
-        match (ia.peek().copied(), ib.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(ca), Some(cb)) if ca.is_ascii_digit() && cb.is_ascii_digit() => {
-                let mut na = String::new();
-                while let Some(c) = ia.peek().copied().filter(|c| c.is_ascii_digit()) {
-                    na.push(c);
-                    ia.next();
-                }
-                let mut nb = String::new();
-                while let Some(c) = ib.peek().copied().filter(|c| c.is_ascii_digit()) {
-                    nb.push(c);
-                    ib.next();
-                }
-                let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
-                let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb)).then_with(|| nb.len().cmp(&na.len()));
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-            (Some(ca), Some(cb)) => {
-                if ca != cb {
-                    return ca.cmp(&cb);
-                }
-                ia.next();
-                ib.next();
-            }
-        }
+    // UTF-8 preserves scalar order. Compare ASCII in place and borrow digit runs, even huge ones.
+    let fa = (!a.is_ascii()).then(|| fold(a));
+    let fb = (!b.is_ascii()).then(|| fold(b));
+    let mut x = fa.as_deref().unwrap_or(a).as_bytes();
+    let mut y = fb.as_deref().unwrap_or(b).as_bytes();
+    while let (Some(cx), Some(cy)) = (x.first(), y.first()) {
+        let ord = if cx.is_ascii_digit() && cy.is_ascii_digit() {
+            let (nx, rest_x) = x.split_at(x.iter().take_while(|c| c.is_ascii_digit()).count());
+            let (ny, rest_y) = y.split_at(y.iter().take_while(|c| c.is_ascii_digit()).count());
+            x = rest_x;
+            y = rest_y;
+            let tx = &nx[nx.iter().take_while(|&&c| c == b'0').count()..];
+            let ty = &ny[ny.iter().take_while(|&&c| c == b'0').count()..];
+            tx.len().cmp(&ty.len()).then_with(|| tx.cmp(ty)).then_with(|| ny.len().cmp(&nx.len()))
+        } else {
+            x = &x[1..];
+            y = &y[1..];
+            cx.to_ascii_lowercase().cmp(&cy.to_ascii_lowercase())
+        };
+        if ord != Ordering::Equal { return ord; }
     }
+    x.len().cmp(&y.len()).then_with(|| a.cmp(b))
 }
 
 /// Lower case without the common Latin accents, for sorting and matching ("Árbol" sits with "arbol").
@@ -332,6 +321,15 @@ mod tests {
         let mut v = vec!["img10.png", "img2.png", "Img1.png", "árbol", "zeta", "Banana"];
         v.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(v, ["árbol", "Banana", "Img1.png", "img2.png", "img10.png", "zeta"]);
+    }
+
+    #[test]
+    fn natural_order_preserves_padding_and_long_numeric_runs() {
+        let mut names = ["x10", "X01", "x000", "x0", "x1", "x0001", "x2", "x00"];
+        names.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(names, ["x000", "x00", "x0", "x0001", "X01", "x1", "x2", "x10"]);
+        assert!(natural_cmp("Árbol99999999999999999999", "arbol100000000000000000000").is_lt());
+        assert_eq!(natural_cmp("A", "a"), Ordering::Less);
     }
 
     #[test]

@@ -117,6 +117,8 @@ FocusScope {
             root.shownPlace = folder.place
             root.filterOpen = false
         }
+        onModeChanged: if (folder.mode === "search") root.filterOpen = false
+        onFiltered: root.pendingScroll = true
         onReset: {
             if (folder.mode === "folder") {
                 const mem = Prefs.recall("folderViews", {})
@@ -561,6 +563,11 @@ FocusScope {
             width: Math.min(root.width - Theme.dp(32), Theme.dp(340))
             height: Theme.dp(40)
             function focusInput(): void { fInput.forceActiveFocus(); fInput.selectAll() }
+            function pick(last: bool): void {
+                if (!folder.model.count) return
+                loader.forceActiveFocus()
+                folder.only(last ? folder.model.count - 1 : 0)
+            }
             RectangularShadow {
                 anchors.fill: fPlate
                 radius: fPlate.radius
@@ -597,12 +604,15 @@ FocusScope {
                     font.pixelSize: Theme.row
                     renderType: TextInput.NativeRendering
                     selectByMouse: true
+                    clip: true
+                    Accessible.name: I18n.tr("Filter this folder")
                     text: folder.filterText
-                    onTextChanged: folder.filterText = text
+                    onTextEdited: folder.filterText = text
                     Keys.onEscapePressed: root.closeFilter()
-                    Keys.onReturnPressed: { root.forceActiveFocus(); if (folder.model.count > 0) folder.only(0) }
-                    Keys.onEnterPressed: { root.forceActiveFocus(); if (folder.model.count > 0) folder.only(0) }
-                    Keys.onDownPressed: { root.forceActiveFocus(); if (folder.model.count > 0) folder.only(0) }
+                    Keys.onReturnPressed: fBar.pick(false)
+                    Keys.onEnterPressed: fBar.pick(false)
+                    Keys.onDownPressed: fBar.pick(false)
+                    Keys.onUpPressed: fBar.pick(true)
                     Txt {
                         visible: fInput.text.length === 0
                         x: Theme.dp(2)
@@ -631,6 +641,7 @@ FocusScope {
                     glyphSize: Theme.dp(15)
                     glyph: "close"
                     tip: I18n.tr("Clear filter")
+                    Accessible.name: tip
                     onClicked: root.closeFilter()
                 }
             }

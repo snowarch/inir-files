@@ -20,6 +20,8 @@ Item {
     property var all: []
     property var rawAll: []
     property string filterText: ""
+    property var foldedNames: null
+    onRawAllChanged: root.foldedNames = null
     // Portal FileChooser filter rules: [{ type: 0 (glob) | 1 (mime), pattern: "*.png" }]. Folders always stay visible.
     property var portalFilter: null
     property var at: ({})
@@ -101,6 +103,7 @@ Item {
     }
 
     signal reset()
+    signal filtered()
     // A reading is in place, with what is chosen in it: after reset, and after a quiet update.
     signal applied()
     signal revealed(int index)
@@ -422,8 +425,7 @@ Item {
 
     // ---- instant in-folder fuzzy filter (zero disk I/O)
     function foldStr(s: string): string { return (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase() }
-    function matchesFilter(name: string, q: string): bool {
-        const a = root.foldStr(name)
+    function matchesFilter(a: string, q: string): bool {
         if (a.indexOf(q) >= 0) return true
         let qi = 0
         for (let i = 0; i < a.length && qi < q.length; i++) if (a[i] === q[qi]) qi++
@@ -450,19 +452,44 @@ Item {
     function filterList(list: var, text: string): var {
         const q = root.foldStr(text.trim())
         const pf = root.portalFilter
-        return list.filter(e => root.matchesPortal(e, pf) && (q.length === 0 || root.matchesFilter(e.name, q)))
+        if (!q) {
+            root.foldedNames = null
+            return pf?.length ? list.filter(e => root.matchesPortal(e, pf)) : list
+        }
+        // The cache belongs to this pane and only lives for the current listing and query.
+        if (!root.foldedNames) root.foldedNames = list.map(e => root.foldStr(e.name))
+        const names = root.foldedNames
+        return list.filter((e, i) => root.matchesFilter(names[i], q) && (!pf?.length || root.matchesPortal(e, pf)))
     }
     function refreshFilter(): void {
         if (root.loadedPlace !== root.place || root.mode === "search" || root.mode === "start") return
         const next = root.filterList(root.rawAll, root.filterText)
-        root.all = next
-        entries.clear()
-        for (let k = 0; k < next.length; k++) entries.append(next[k])
-        root.reindex()
-        root.clearSel()
-        root.current = next.length > 0 && root.filterText.trim().length > 0 ? 0 : -1
-        root.anchor = root.current
-        root.reset()
+        // Both filters are subsequences of rawAll. Keep identical rows and their live delegates.
+        const old = root.all
+        const currentPath = old[root.current]?.path ?? ""
+        const anchorPath = old[root.anchor]?.path ?? ""
+        const limit = Math.min(old.length, next.length)
+        let first = 0, tail = 0
+        while (first < limit && old[first].path === next[first].path) first++
+        while (tail < limit - first && old[old.length - tail - 1].path === next[next.length - tail - 1].path) tail++
+        if (first !== old.length || first !== next.length) {
+            const remove = old.length - first - tail
+            if (remove) entries.remove(first, remove)
+            for (let k = first; k < next.length - tail; k++) entries.insert(k, next[k])
+            root.all = next
+            root.reindex()
+        }
+        // Keep visible choices by path. Hidden files must never remain targets of an action.
+        const selected = {}
+        for (const path in root.selected) if (root.indexOf(path) >= 0) selected[path] = true
+        root.selected = selected
+        root.selCount = Object.keys(selected).length
+        root.current = root.indexOf(currentPath)
+        if (root.current < 0 && next.length && root.filterText.trim()) root.current = 0
+        root.anchor = root.indexOf(anchorPath)
+        if (root.anchor < 0) root.anchor = root.current
+        root.selRev++
+        root.filtered()
         root.applied()
     }
     onFilterTextChanged: root.refreshFilter()
@@ -568,6 +595,7 @@ Item {
         root.searchTransition = true
         root.clearListing()
         root.mode = "search"
+        root.filterText = ""
         root.updateSearchRoot()
         root.loading = false
         root.error = ""
@@ -901,7 +929,12 @@ Item {
         void root.selRev
         // Sparse selections need not scan a directory containing tens of thousands of rows.
         if (root.selCount < root.all.length / 4) {
-            return Object.keys(root.selected).map(p => root.indexOf(p)).filter(i => i >= 0).sort((a, b) => a - b).map(i => root.all[i])
+            // A binding can run between replacing all and reindexing it. Never expose a stale row.
+            const rows = root.all
+            return Object.keys(root.selected).map(p => {
+                const i = root.indexOf(p)
+                return rows[i]?.path === p ? i : -1
+            }).filter(i => i >= 0).sort((a, b) => a - b).map(i => rows[i])
         }
         return root.all.filter(e => root.selected[e.path])
     }
