@@ -11,7 +11,7 @@ Singleton {
     readonly property string shellLanguage: root.configuredLanguage(configFile.text())
     readonly property string messageLocale: Quickshell.env("LC_ALL") || Quickshell.env("LC_MESSAGES") || Quickshell.env("LANG") || Qt.locale().name
     readonly property string languagePreferences: Quickshell.env("LANGUAGE") || ""
-    readonly property var supportedLocales: ["es_419"]
+    readonly property var supportedLocales: ["es_419", "zh_CN"]
     readonly property string catalogLocale: root.localeCandidates(root.shellLanguage, root.messageLocale, root.languagePreferences)
         .find(code => root.supportedLocales.includes(code)) ?? ""
     readonly property var catalog: root.catalogLocale.length > 0 ? root.parseCatalog(catalogFile.text()) : ({})
