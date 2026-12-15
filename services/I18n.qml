@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
 
@@ -11,7 +12,15 @@ Singleton {
     readonly property string shellLanguage: root.configuredLanguage(configFile.text())
     readonly property string messageLocale: Quickshell.env("LC_ALL") || Quickshell.env("LC_MESSAGES") || Quickshell.env("LANG") || Qt.locale().name
     readonly property string languagePreferences: Quickshell.env("LANGUAGE") || ""
-    readonly property var supportedLocales: ["es_419", "zh_CN"]
+    readonly property var supportedLocales: {
+        if (catalogFiles.status !== FolderListModel.Ready) return []
+        const result = []
+        for (let i = 0; i < catalogFiles.count; ++i) {
+            const name = String(catalogFiles.get(i, "fileName")).slice(0, -5)
+            if (name === root.normalizeLocale(name)) result.push(name)
+        }
+        return result.sort()
+    }
     readonly property string catalogLocale: root.localeCandidates(root.shellLanguage, root.messageLocale, root.languagePreferences)
         .find(code => root.supportedLocales.includes(code)) ?? ""
     readonly property var catalog: root.catalogLocale.length > 0 ? root.parseCatalog(catalogFile.text()) : ({})
@@ -52,6 +61,14 @@ Singleton {
         return typeof language === "string" ? language : "auto"
     }
 
+    FolderListModel {
+        id: catalogFiles
+        folder: Qt.resolvedUrl(Quickshell.shellPath("i18n"))
+        nameFilters: ["*.json"]
+        showDirs: false
+        showFiles: true
+    }
+
     FileView {
         id: configFile
         blockLoading: true
@@ -71,7 +88,7 @@ Singleton {
 
     // Untyped on purpose: a typed function drops the arguments its signature does not name.
     function tr(text, ...args) {
-        let out = root.catalog[text] ?? text
+        let out = typeof root.catalog?.[text] === "string" && root.catalog[text].length ? root.catalog[text] : text
         for (let i = 0; i < args.length; i++)
             out = out.split("%" + (i + 1)).join(String(args[i]))
         return out

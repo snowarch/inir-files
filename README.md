@@ -189,3 +189,14 @@ python3 tests/core_restart.py
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.
+
+
+### Translations
+
+The file manager follows iNiR's UI language, or the system locale when set to automatic.
+Add an `i18n/<locale>.json` catalogue (for example `de_DE.json`) using the existing
+`es_419.json` keys. Keep the English keys, commands, product names and numbered
+placeholders such as `%1` unchanged. Translate values in their file-manager context.
+Locale discovery is automatic, with exact locale, language and same-language fallback.
+Run `python3 tests/translations.py` before submitting a catalogue.
+Currently bundled translations: Latin American Spanish and Simplified Chinese; English is the source.
