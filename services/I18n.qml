@@ -89,11 +89,12 @@ Singleton {
     // Untyped on purpose: a typed function drops the arguments its signature does not name.
     function tr(text, ...args) {
         let out = typeof root.catalog?.[text] === "string" && root.catalog[text].length ? root.catalog[text] : text
-        for (let i = 0; i < args.length; i++)
-            out = out.split("%" + (i + 1)).join(String(args[i]))
-        return out
+        // Substitute once: %1 must not match %10, and inserted filenames can contain %2.
+        return out.replace(/%([1-9]\d*)/g, (token, index) =>
+            Number(index) <= args.length ? String(args[Number(index) - 1]) : token)
     }
-    // One form for a single thing, another for any other count.
+    // Languages with more than two plural categories use count-neutral catalogue
+    // wording (e.g. "Files: %1"), valid for every count, rather than English grammar.
     function n(one: string, many: string, count: int): string {
         return root.tr(count === 1 ? one : many, count.toLocaleString(Qt.locale(), "f", 0))
     }

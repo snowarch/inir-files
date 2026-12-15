@@ -25,7 +25,7 @@ The native file manager of the **iNiR** desktop ecosystem. Built in QML on **qs-
 
 ## Language
 
-Files follows the UI language selected in iNiR Settings when one is explicitly selected. In Automatic mode, or outside iNiR, it follows the session's message locale and language preferences (LC_ALL, LC_MESSAGES, LANG and LANGUAGE). Spanish locales use the Latin American Spanish catalogue; English is the source and fallback for languages without a catalogue. Date and number formats follow the system locale.
+Files follows the UI language selected in iNiR Settings when one is explicitly selected. In Automatic mode, or outside iNiR, it follows the session's message locale and language preferences (LC_ALL, LC_MESSAGES, LANG and LANGUAGE). Files ships all 18 iNiR UI languages. English is the source and fallback for languages without a catalogue. Date and number formats follow the system locale.
 
 ## Relation to iNiR
 
@@ -193,10 +193,31 @@ GPL-3.0-or-later. See `LICENSE`.
 
 ### Translations
 
-The file manager follows iNiR's UI language, or the system locale when set to automatic.
-Add an `i18n/<locale>.json` catalogue (for example `de_DE.json`) using the existing
-`es_419.json` keys. Keep the English keys, commands, product names and numbered
-placeholders such as `%1` unchanged. Translate values in their file-manager context.
-Locale discovery is automatic, with exact locale, language and same-language fallback.
-Run `python3 tests/translations.py` before submitting a catalogue.
-Currently bundled translations: Latin American Spanish and Simplified Chinese; English is the source.
+Files ships the same 18 UI locales as iNiR: Arabic, German, English, Latin American
+Spanish, French, Hebrew, Hindi, Indonesian, Italian, Japanese, Kalaallisut (Greenlandic),
+Korean, Brazilian Portuguese, Russian, Turkish, Ukrainian, Vietnamese and Simplified
+Chinese. Date and number formats continue to follow the system locale.
+
+Use `i18n/en_US.json` as the canonical key set. For new languages, add a matching
+`i18n/<locale>.json` (e.g. `de_DE.json`); runtime discovery is automatic, with exact
+locale, base language and same-language fallback. Use the application's file-manager
+context, not a dictionary translation (e.g. *free* means available disk space, *case*
+means letter case, and *trash* means recoverable deleted files). Keep product names,
+commands, paths and numbered placeholders such as `%1` unchanged. Translate values,
+never keys. Preserve the placeholders even if their order changes. For languages
+with more than two plural forms, use natural count-neutral labels in both variants
+(e.g. “Files: %1”), valid for all counts. Use complete messages, not fragments joined
+in source.
+
+Run `python3 tests/translations.py` for canonical source coverage, all locale keys
+and placeholder/protected-term checks. With qs-rs installed,
+`python3 tests/locale_discovery.py` exercises every shipped locale and an unknown
+catalogue. Review affected UI at narrow window sizes, with long strings and RTL
+text, especially destructive actions, permissions, filenames and storage labels.
+The first-pass additional translations are machine-assisted and context-reviewed;
+native-speaker corrections are welcome. The Chinese catalogue incorporates the
+contribution in [iNiR #381](https://github.com/snowarch/iNiR/issues/381).
+
+References: [Qt source translation guidance](https://doc.qt.io/qt-6/i18n-source-translation.html),
+[Qt plural rules](https://doc.qt.io/qt-6/i18n-plural-rules.html), and
+[GNOME localization practices](https://developer.gnome.org/documentation/guidelines/localization/practices.html).

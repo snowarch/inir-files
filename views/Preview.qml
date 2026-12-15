@@ -95,7 +95,7 @@ Item {
         const i = root.info
         if (!e) return out
         section(I18n.tr("Details"))
-        add(I18n.tr("Kind"), i.comment || e.comment)
+        add(I18n.tr("Kind"), e.dir ? I18n.tr("Folder") : (i.comment || e.comment))
         if (e.dir) {
             if (i.files !== undefined) add(I18n.tr("Contains"), Fmt.items(i.files + i.dirs) + (i.hiddenItems > 0 ? " · " + I18n.n("%1 hidden", "%1 hidden", i.hiddenItems) : ""))
             if (root.list.length === 1) add(I18n.tr("Size"), root.sizeText())
