@@ -182,6 +182,18 @@ fn save_files_names(options: &HashMap<String, OwnedValue>) -> Vec<String> {
         .collect()
 }
 
+// Resolve relative hints before opening the chooser. A new save target may
+// not exist yet, so keep the selected path and never canonicalize it.
+fn chooser_path(path: &str) -> PathBuf {
+    let path = Path::new(path);
+    if path.is_absolute() {
+        return path.to_owned();
+    }
+    let home = util::home();
+    let base = if home.is_absolute() { home } else { PathBuf::from("/") };
+    base.join(path.components().filter(|c| *c != std::path::Component::CurDir).collect::<PathBuf>())
+}
+
 struct FileChooser {
     ctx: Arc<Ctx>,
     conn: zbus::Connection,
@@ -237,7 +249,7 @@ impl FileChooser {
                 "acceptLabel": accept_label,
                 "multiple": multiple,
                 "directory": directory,
-                "folder": folder,
+                "folder": chooser_path(&folder),
                 "name": name,
                 "filters": filters_json,
                 "currentFilter": cur_filter,
@@ -253,10 +265,10 @@ impl FileChooser {
         }
 
         let uris: Vec<String> = if kind == "save_files" && !save_names.is_empty() {
-            let dir = Path::new(&reply.paths[0]);
+            let dir = chooser_path(&reply.paths[0]);
             save_names.iter().map(|n| util::uri(&dir.join(n))).collect()
         } else {
-            reply.paths.iter().map(|p| util::uri(Path::new(p))).collect()
+            reply.paths.iter().map(|p| util::uri(&chooser_path(p))).collect()
         };
 
         let mut results: HashMap<String, OwnedValue> = HashMap::new();
@@ -644,6 +656,19 @@ pub fn portal_set(req: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chooser_uris_use_absolute_paths_even_for_new_files() {
+        let home = util::home();
+        assert_eq!(chooser_path(""), home);
+        assert_eq!(chooser_path("."), home);
+        let save = chooser_path("./Documents/My Files/未命名.md");
+        assert_eq!(save, home.join("Documents/My Files/未命名.md"));
+        let uri = util::uri(&save);
+        assert!(uri.starts_with("file:///"));
+        assert!(uri.ends_with("/My%20Files/%E6%9C%AA%E5%91%BD%E5%90%8D.md"));
+        assert_eq!(util::uri(&chooser_path("/tmp/a#b")), "file:///tmp/a%23b");
+    }
 
     #[test]
     fn portals_conf_updates_and_restores_cleanly() {
