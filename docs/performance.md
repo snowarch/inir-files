@@ -1,5 +1,22 @@
 # Measuring Files
 
+## Sorting 10,000 photos on 2026-12-18
+
+Run `dbus-run-session -- python3 tests/bench.py --sort` with `TMPDIR` on the filesystem under test.
+These are full JSONL list requests on local ext4, including decoding. Each column shows two runs
+in milliseconds, each the median of nine after warm-up. The runs alternated candidate, baseline,
+baseline, candidate. Each reply was checked against the entire expected sequence after timing.
+
+| Filename prefix and sort | 4d2c665 | Cached sort keys |
+|---|---:|---:|
+| Foto by name | 75.09 / 73.93 | 54.97 / 58.59 |
+| Foto by extension | 87.64 / 86.26 | 53.54 / 59.36 |
+| Álbum-東京-Ñoño by name | 128.85 / 126.30 | 65.03 / 67.12 |
+| Álbum-東京-Ñoño by extension | 149.94 / 145.78 | 64.87 / 65.50 |
+
+This trades temporary space proportional to the number of entries for folding names and extensions
+once per entry. The keys are released before the reply. This test measures neither peak memory nor cold disk latency.
+
 ## Local run on 2026-12-13
 
 Run from the repository root with Rust, Python 3, D-Bus and qs-rs installed.

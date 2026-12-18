@@ -24,7 +24,7 @@ def bench(base, proc):
         proc.stdin.write(json.dumps(dict(id=1, op=op, token="bench", **args)) + "\n")
         proc.stdin.flush()
 
-    def measure(op, **args):
+    def measure(op, expected=None, **args):
         times = []
         for _ in range(10):
             start = perf_counter()
@@ -46,7 +46,10 @@ def bench(base, proc):
                             assert msg["count"] == 10000 and len(msg["items"]) == 80
                         break
             times.append((perf_counter() - start) * 1000)
-        print(f"{op}: {median(times[1:]):.2f} ms (median of 9 after warm-up)", flush=True)
+            if expected is not None:
+                assert [row["name"] for row in msg["entries"]] == expected
+        label = f"{op} {args['sort']} {Path(args['path']).name}" if expected else op
+        print(f"{label}: {median(times[1:]):.2f} ms (median of 9 after warm-up)", flush=True)
 
     ready = read()
     assert ready["event"] == "ready"
@@ -60,7 +63,16 @@ def bench(base, proc):
     measure("search", root=str(folder), query="hpq")
     measure("space_map", path=str(folder))
 
-    if len(sys.argv) > 1:
+    if "--sort" in sys.argv:
+        for prefix in ("Foto", "Álbum-東京-Ñoño"):
+            folder = base / prefix
+            folder.mkdir()
+            names = [f"{prefix}-{i}.jpg" for i in range(10000)]
+            for name in names:
+                (folder / name).touch()
+            for key in ("name", "ext"):
+                measure("list", expected=names, path=str(folder), counts=False, sort=key)
+    elif len(sys.argv) > 1:
         media = Path(sys.argv[1]).resolve()
         for name, count in (("fotos", 1230), ("exif", 60)):
             paths = sorted(map(str, (media / name).iterdir()))

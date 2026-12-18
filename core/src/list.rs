@@ -136,6 +136,27 @@ pub fn sort(entries: &mut [Value], key: &str, desc: bool, dirs_first: bool) {
     fn name(v: &Value) -> &str {
         v["name"].as_str().unwrap_or("")
     }
+    // Sort borrowed keys, not JSON objects. Fold each international name and extension once.
+    if matches!(key, "name" | "ext") {
+        use std::borrow::Cow;
+        let mut keys: Vec<_> = entries.iter().enumerate().map(|(i, v)| {
+            let raw = name(v);
+            let folded = if raw.is_ascii() { Cow::Borrowed(raw) } else { Cow::Owned(util::fold(raw)) };
+            let ext = (key == "ext").then(|| util::split_ext(raw).1.to_lowercase());
+            let dir = dirs_first && v["dir"].as_bool().unwrap_or(false);
+            (i, dir, ext, folded, raw)
+        }).collect();
+        keys.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| {
+            let ord = a.2.cmp(&b.2)
+                .then_with(|| util::natural_order(&a.3, &b.3))
+                .then_with(|| a.4.cmp(b.4));
+            if desc { ord.reverse() } else { ord }
+        }));
+        let order: Vec<_> = keys.into_iter().map(|k| k.0).collect();
+        let mut sorted = order.into_iter().map(|i| entries[i].take()).collect::<Vec<_>>();
+        entries.swap_with_slice(&mut sorted);
+        return;
+    }
     entries.sort_by(|a, b| {
         if dirs_first {
             let (da, db) = (a["dir"].as_bool().unwrap_or(false), b["dir"].as_bool().unwrap_or(false));
@@ -150,10 +171,6 @@ pub fn sort(entries: &mut [Value], key: &str, desc: bool, dirs_first: bool) {
             }
             "mtime" => a["mtime"].as_f64().unwrap_or(0.0).partial_cmp(&b["mtime"].as_f64().unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal),
             "kind" => a["kind"].as_str().cmp(&b["kind"].as_str()).then_with(|| a["mime"].as_str().cmp(&b["mime"].as_str())),
-            "ext" => {
-                let e = |v: &Value| util::split_ext(v["name"].as_str().unwrap_or("")).1.to_lowercase();
-                e(a).cmp(&e(b))
-            }
             _ => std::cmp::Ordering::Equal,
         };
         let ord = ord.then_with(|| util::natural_cmp(name(a), name(b)));
@@ -282,6 +299,19 @@ pub fn stat_many(ctx: &Ctx, paths: &[PathBuf]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_keys_preserve_natural_order_and_directory_priority() {
+        let mut rows: Vec<_> = ["Été10.JPG", "été2.jpg", "été02.jpg", "β.TAR.GZ", "Été2.jpg", "Z", ".x"]
+            .into_iter().map(|name| json!({"name": name, "dir": name == "Z"})).collect();
+        let names = |list: &[Value]| list.iter().map(|v| v["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        sort(&mut rows, "name", false, true);
+        assert_eq!(names(&rows), ["Z", ".x", "été02.jpg", "Été2.jpg", "été2.jpg", "Été10.JPG", "β.TAR.GZ"]);
+        sort(&mut rows, "ext", true, true);
+        assert_eq!(names(&rows), ["Z", "β.TAR.GZ", "Été10.JPG", "été2.jpg", "Été2.jpg", "été02.jpg", ".x"]);
+        sort(&mut rows, "name", false, false);
+        assert_eq!(names(&rows)[0], ".x");
+    }
 
     #[test]
     fn a_launcher_names_its_main_icon() {

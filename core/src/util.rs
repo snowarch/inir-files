@@ -98,9 +98,8 @@ pub fn name_of(path: &Path) -> String {
 
 /// Splits "archive.tar.gz" into ("archive", ".tar.gz") and "photo.jpg" into ("photo", ".jpg"); a dotfile keeps its name.
 pub fn split_ext(name: &str) -> (&str, &str) {
-    let lower = name.to_ascii_lowercase();
     for double in [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz", ".tar.lzma", ".tar.z"] {
-        if lower.ends_with(double) && name.len() > double.len() {
+        if name.len() > double.len() && name.as_bytes()[name.len() - double.len()..].eq_ignore_ascii_case(double.as_bytes()) {
             let at = name.len() - double.len();
             return (&name[..at], &name[at..]);
         }
@@ -140,8 +139,13 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     // UTF-8 preserves scalar order. Compare ASCII in place and borrow digit runs, even huge ones.
     let fa = (!a.is_ascii()).then(|| fold(a));
     let fb = (!b.is_ascii()).then(|| fold(b));
-    let mut x = fa.as_deref().unwrap_or(a).as_bytes();
-    let mut y = fb.as_deref().unwrap_or(b).as_bytes();
+    natural_order(fa.as_deref().unwrap_or(a), fb.as_deref().unwrap_or(b)).then_with(|| a.cmp(b))
+}
+
+/// Compare folded keys. Callers break ties with the original spelling.
+pub fn natural_order(a: &str, b: &str) -> Ordering {
+    let mut x = a.as_bytes();
+    let mut y = b.as_bytes();
     while let (Some(cx), Some(cy)) = (x.first(), y.first()) {
         let ord = if cx.is_ascii_digit() && cy.is_ascii_digit() {
             let (nx, rest_x) = x.split_at(x.iter().take_while(|c| c.is_ascii_digit()).count());
@@ -158,7 +162,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
         };
         if ord != Ordering::Equal { return ord; }
     }
-    x.len().cmp(&y.len()).then_with(|| a.cmp(b))
+    x.len().cmp(&y.len())
 }
 
 /// Lower case without the common Latin accents, for sorting and matching ("Árbol" sits with "arbol").
