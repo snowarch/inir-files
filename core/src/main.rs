@@ -5,6 +5,7 @@
 
 mod admin;
 mod apps;
+mod clip;
 mod fm1;
 mod info;
 mod jobs;
@@ -254,7 +255,7 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
         "terminal" => apps::terminal(&req),
         "run" => apps::run(&req),
         "wallpaper" => apps::wallpaper(&req),
-        "clip_set" => apps::clip_set(&req),
+        "clip_set" => clip::set(&req),
         "clip_get" => apps::clip_get(),
         "clip_save" => apps::clip_save(&req),
         _ => Err("unknownop".into()),
@@ -263,6 +264,9 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
 }
 
 fn main() {
+    if std::env::args().any(|a| a == "--clip") {
+        std::process::exit(clip::main());
+    }
     if std::env::args().any(|a| a == "--admin-helper") {
         admin::run_helper();
         return;

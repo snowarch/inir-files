@@ -85,7 +85,7 @@ Item {
     function cut(pane: var): void {
         const paths = pane.folder.chosenPaths()
         if (paths.length === 0 || pane.folder.mode === "trash") return
-        Core.call("clip_set", { paths: paths }, r => {
+        Core.call("clip_set", { paths: paths, cut: true }, r => {
             if (!r.ok) return root.fail(r.error)
             Core.setCut(paths)
             Toast.show(I18n.n("%1 item cut: paste it where it goes", "%1 items cut: paste them where they go", paths.length), "", null)
@@ -100,6 +100,8 @@ Item {
                 if (r.cut || r.paths.every(p => Core.cutPaths[p])) {
                     root.job("move", { paths: r.paths, dest: dest }, I18n.n("%1 item moved", "%1 items moved", r.paths.length))
                     Core.setCut([])
+                    // Moved once: a second paste would look for them where they no longer are.
+                    Core.call("clip_set", { paths: [] }, () => {})
                 } else root.job("copy", { paths: r.paths, dest: dest }, I18n.n("%1 item copied", "%1 items copied", r.paths.length))
                 return
             }

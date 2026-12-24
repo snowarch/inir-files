@@ -525,25 +525,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
     Ok(json!({}))
 }
 
-// The clipboard: files go out as text/uri-list, which every file manager and chooser reads. A cut is remembered by the
-// interface, so a paste moves them.
-
-pub fn clip_set(req: &Value) -> Result<Value, String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let uris: Vec<String> = req["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(|p| util::uri(Path::new(p))).collect();
-    let (mime, body) = match req["text"].as_str() {
-        Some(t) => ("text/plain;charset=utf-8", t.to_string()),
-        None => ("text/uri-list", uris.join("\r\n") + "\r\n"),
-    };
-    let mut child = Command::new("wl-copy").args(["--type", mime]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_| "nowlcopy")?;
-    child.stdin.take().unwrap().write_all(body.as_bytes()).map_err(|e| e.to_string())?;
-    // wl-copy forks to serve the selection; the first process exits at once.
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(json!({}))
-}
+// The clipboard, read. What goes out is clip.rs.
 
 pub fn clip_get() -> Result<Value, String> {
     let types = util::run_out("wl-paste", &["--list-types"], 1500).unwrap_or_default();
