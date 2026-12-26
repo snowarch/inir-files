@@ -130,7 +130,7 @@ fn whole_mounts() -> HashSet<String> {
             let mut f = l.split(' ');
             let root = f.nth(3)?;
             let at = f.next()?;
-            (root == "/").then(|| at.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\"))
+            (root == "/").then(|| util::unescape_mount(at))
         })
         .collect()
 }
@@ -229,6 +229,8 @@ pub fn trash_count() -> usize {
 
 pub fn places() -> Value {
     let home = util::home();
+    let sealed = crate::sealed::roots();
+    crate::sealed::sweep(&sealed);
     json!({
         "home": home.to_string_lossy(),
         "user": util::user_name(unsafe { libc::getuid() }),
@@ -237,6 +239,7 @@ pub fn places() -> Value {
         "bookmarks": bookmarks(),
         "devices": devices(),
         "network": network(),
+        "sealed": sealed,
         "trash": trash_count(),
         "trashDir": util::data_home().join("Trash/files").to_string_lossy(),
     })

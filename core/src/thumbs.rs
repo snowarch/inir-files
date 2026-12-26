@@ -2,7 +2,7 @@
 // URI and mtime, shared with every other file manager. Pictures are made here (a JPEG decoded at the 1/8 step that covers
 // the size); everything else goes to the thumbnailers the system has installed (/usr/share/thumbnailers: video, office,
 // HEIF, JPEG XL ...), then poppler, ffmpeg or ImageMagick when no thumbnailer claims the type. The newest request goes
-// first, so what is on screen fills in before what was scrolled past.
+// first, so what is on screen fills in before what was scrolled past. An encrypted volume has a cache of its own (sealed.rs).
 
 use crate::mime::MimeDb;
 use crate::util;
@@ -274,12 +274,15 @@ fn hash(uri: &str) -> String {
     format!("{:x}", Md5::digest(uri.as_bytes()))
 }
 
-pub fn cache_path(path: &Path, size: &str) -> PathBuf {
-    util::cache_home().join("thumbnails").join(size).join(format!("{}.png", hash(&util::uri(path))))
+fn cache_path(cache: &Path, path: &Path, size: &str) -> PathBuf {
+    cache.join("thumbnails").join(size).join(format!("{}.png", hash(&util::uri(path))))
 }
 
-fn fail_path(path: &Path) -> PathBuf {
-    util::cache_home().join("thumbnails/fail/inir-files").join(format!("{}.png", hash(&util::uri(path))))
+/// What an older version left on the system's disk for a file of an encrypted volume.
+fn forget_outside(path: &Path) {
+    for size in ["normal", "large", "x-large", "xx-large", "fail/inir-files"] {
+        let _ = fs::remove_file(cache_path(&util::cache_home(), path, size));
+    }
 }
 
 /// True when the PNG at thumb was made from this very version of the file.
@@ -441,21 +444,25 @@ pub fn make(ctx: &Ctx, path: &Path, size: &str) -> Option<String> {
         return Some(path.to_string_lossy().into_owned());
     }
     let side = px(size);
+    let (cache, sealed) = crate::sealed::cache_for(path);
+    if sealed {
+        forget_outside(path);
+    }
     // A cached one of this size or larger.
     for s in ["normal", "large", "x-large", "xx-large"] {
         if px(s) < side {
             continue;
         }
-        let p = cache_path(path, s);
+        let p = cache_path(&cache, path, s);
         if fresh(&p, mtime) {
             return Some(p.to_string_lossy().into_owned());
         }
     }
-    let fail = fail_path(path);
+    let fail = cache_path(&cache, path, "fail/inir-files");
     if fresh(&fail, mtime) {
         return None;
     }
-    let out = cache_path(path, size);
+    let out = cache_path(&cache, path, size);
     if let Some(dir) = out.parent() {
         let _ = fs::create_dir_all(dir);
     }
@@ -506,6 +513,9 @@ pub fn make(ctx: &Ctx, path: &Path, size: &str) -> Option<String> {
         false
     };
     if made {
+        if sealed {
+            crate::sealed::wrote(&out);
+        }
         return Some(out.to_string_lossy().into_owned());
     }
     // Remember the failure for this version of the file, so it is not tried on every visit.
@@ -539,7 +549,8 @@ pub fn render(ctx: &Ctx, path: &Path, page: u32, side: u32) -> Result<serde_json
     let mtime = util::secs(meta.modified());
     let mime = ctx.mime.of_file(path, &util::name_of(path), meta.len());
     let side = side.clamp(64, 4096).div_ceil(256) * 256;
-    let out = util::cache_home().join("inir-files/render").join(format!("{}-{}-{}.png", hash(&util::uri(path)), page, side));
+    let (cache, sealed) = crate::sealed::cache_for(path);
+    let out = cache.join("inir-files/render").join(format!("{}-{}-{}.png", hash(&util::uri(path)), page, side));
     if fresh(&out, mtime) {
         return Ok(json!({"file": out.to_string_lossy()}));
     }
@@ -566,6 +577,9 @@ pub fn render(ctx: &Ctx, path: &Path, page: u32, side: u32) -> Result<serde_json
     } else {
         false
     };
+    if made && sealed {
+        crate::sealed::wrote(&out);
+    }
     if made { Ok(json!({"file": out.to_string_lossy()})) } else { Err("render".into()) }
 }
 

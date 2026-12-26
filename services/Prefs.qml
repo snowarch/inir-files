@@ -51,6 +51,27 @@ Singleton {
     property var state: root.parse(stateFile.text())
     property string lastSaved: ""
 
+    // Where the unlocked encrypted volumes are (the core's places); null until it answers. Their paths are remembered
+    // while the volume is open and never written to state.json; locking it forgets them.
+    property var sealed: null
+    onSealedChanged: {
+        const open = root.sealed ?? []
+        const locked = root.sealedBefore.filter(at => !open.includes(at))
+        root.sealedBefore = open
+        if (locked.length > 0) root.state = root.without(root.state, locked)
+        if (open.length > 0) saveState.restart()
+    }
+    property var sealedBefore: []
+    function without(value: var, roots: var): var {
+        const inside = path => roots.some(at => path === at || path.startsWith(at + "/"))
+        if (Array.isArray(value)) return value.filter(v => typeof v !== "string" || !inside(v)).map(v => root.without(v, roots))
+        if (!value || typeof value !== "object") return value
+        const out = {}
+        for (const key in value) if (!inside(key)) out[key] = root.without(value[key], roots)
+        return out
+    }
+    function writeStateNow(): void { stateFile.setText(JSON.stringify(root.without(root.state, root.sealed ?? [])) + "\n") }
+
     function initVal(key: string): var { return root.values[key] !== undefined ? root.values[key] : root.defaults[key] }
 
     // Individual reactive properties: Prefs.get(key) subscribes only to root[key], never to all of values.
@@ -161,13 +182,14 @@ Singleton {
         id: saveState
         interval: 600
         onTriggered: {
+            if (root.sealed === null) { saveState.restart(); return }
             Quickshell.execDetached(["mkdir", "-p", root.stateDir])
-            stateFile.setText(JSON.stringify(root.state) + "\n")
+            root.writeStateNow()
         }
     }
     // A last write before the app quits.
     function flush(): void {
         if (saveSettings.running) { saveSettings.stop(); root.writeSettingsNow() }
-        if (saveState.running) { saveState.stop(); stateFile.setText(JSON.stringify(root.state) + "\n") }
+        if (saveState.running) { saveState.stop(); if (root.sealed !== null) root.writeStateNow() }
     }
 }

@@ -16,6 +16,7 @@ mod mime;
 mod places;
 mod portal;
 mod remote;
+mod sealed;
 mod search;
 mod thumbs;
 mod util;

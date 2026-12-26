@@ -37,6 +37,17 @@ Singleton {
         if (root.frontBrowser === b) root.frontBrowser = next.length > 0 ? next[next.length - 1] : null
     }
     property var places: ({ home: root.home, xdg: [], bookmarks: [], devices: [], network: [], trash: 0 })
+    // A volume that was locked takes what was read from it along: its pictures and lists.
+    onPlacesChanged: {
+        if (root.places.trashDir === undefined) return
+        const sealed = root.places.sealed ?? []
+        if ((Prefs.sealed ?? []).some(at => !sealed.includes(at))) {
+            root.thumbs = ({})
+            root.thumbOrder = []
+            root.dropListCache()
+        }
+        Prefs.sealed = sealed
+    }
     // Jobs at work and just finished, by id: the last event of each.
     property var jobs: ({})
     property var jobNotes: ({})

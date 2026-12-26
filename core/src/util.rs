@@ -32,9 +32,18 @@ pub fn state_home() -> PathBuf {
     env_path("XDG_STATE_HOME").unwrap_or_else(|| home().join(".local/state"))
 }
 
+pub fn runtime_dir() -> PathBuf {
+    env_path("XDG_RUNTIME_DIR").unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })))
+}
+
 /// Where gvfsd-fuse shows connected servers: the gvfs folder of the session's runtime folder.
 pub fn gvfs_dir() -> PathBuf {
-    env_path("XDG_RUNTIME_DIR").unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))).join("gvfs")
+    runtime_dir().join("gvfs")
+}
+
+/// A mount point as /proc/self/mountinfo writes it, with its spaces back.
+pub fn unescape_mount(s: &str) -> String {
+    s.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
 }
 
 /// XDG_DATA_HOME first, then every XDG_DATA_DIRS entry.
