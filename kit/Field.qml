@@ -57,7 +57,7 @@ Inset {
         }
         Txt {
             anchors.fill: parent
-            visible: input.text.length === 0
+            visible: input.text.length === 0 && !input.inputMethodComposing
             text: root.placeholder
             color: Theme.ink3
         }

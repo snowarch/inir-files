@@ -614,7 +614,7 @@ FocusScope {
                     Keys.onDownPressed: fBar.pick(false)
                     Keys.onUpPressed: fBar.pick(true)
                     Txt {
-                        visible: fInput.text.length === 0
+                        visible: fInput.text.length === 0 && !fInput.inputMethodComposing
                         x: Theme.dp(2)
                         anchors.verticalCenter: parent.verticalCenter
                         text: I18n.tr("Filter this folder…")

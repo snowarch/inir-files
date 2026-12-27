@@ -288,7 +288,7 @@ Item {
                         }
                     }
                     Txt {
-                        visible: input.text.length === 0
+                        visible: input.text.length === 0 && !input.inputMethodComposing
                         x: Theme.dp(2)
                         anchors.verticalCenter: parent.verticalCenter
                         text: I18n.tr("Jump to a place, file or > command…")
