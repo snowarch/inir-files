@@ -10,9 +10,11 @@ Item {
     readonly property var pane: root.browser.activePane
     readonly property var folder: root.pane ? root.pane.folder : null
     property bool searchOpen: false
+    // Once the search goes, however it went, the keys are the files' again.
+    onSearchOpenChanged: if (!root.searchOpen && root.pane && !root.browser.busy) root.pane.forceActiveFocus()
     // Narrow tiling windows (Niri/Umbriel half-tiles) collapse the 4-button pill into a single 1-click view button
     // instead of hiding view switching inside More.
-    readonly property bool compact: root.width < Theme.dp(620) || (root.searchOpen && root.width < Theme.dp(760))
+    readonly property bool compact: root.width < Theme.dp(690) || (root.searchOpen && root.width < Theme.dp(760))
     readonly property bool searchTight: root.searchOpen && root.width < Theme.dp(620)
     // Under this the path would have no room left: sorting and a new tab wait in More.
     readonly property bool cramped: root.width < Theme.dp(520)
@@ -59,13 +61,6 @@ Item {
             root.holding = false
         }
     }
-    function escapeSearch(): void {
-        if (search.text.length > 0) {
-            search.text = ""
-            root.typed()
-            search.focusAll()
-        } else root.clearSearch()
-    }
     function appendQuery(value: string): void {
         search.text += value
         root.typed()
@@ -90,9 +85,12 @@ Item {
             root.pane.forceActiveFocus()
         } else if (action === "tab") {
             root.browser.newTab(entry.dir ? entry.path : Fmt.parent(entry.path), entry.dir ? [] : [entry.path])
-        } else root.pane.openItem(i, false)
+        } else {
+            root.pane.forceActiveFocus()
+            root.pane.openItem(i, false)
+        }
     }
-    // The words that led somewhere, newest first: Down in the empty field lists them.
+    // The words that led somewhere, newest first.
     function keepWords(): void {
         const q = search.text.trim()
         if (q.length > 0) Prefs.remember("searches", [q].concat(Prefs.recall("searches", []).filter(w => w !== q)).slice(0, 12))
@@ -229,14 +227,12 @@ Item {
         keyHandler: (key, modifiers) => {
             const f = root.folder
             if (!f) return false
-            if (key === Qt.Key_Escape) { root.escapeSearch(); return true }
-            if (key === Qt.Key_Down && search.text.length === 0 && f.mode !== "search") {
-                const past = root.pastWords()
-                if (past.length > 0) root.browser.menus.openAt(past, search, true)
-                return true
-            }
-            if (key === Qt.Key_Down || key === Qt.Key_Up) {
-                f.moveTo(f.current < 0 ? 0 : f.current + (key === Qt.Key_Down ? 1 : -1), false, false)
+            if (key === Qt.Key_Escape) { root.clearSearch(); return true }
+            // Down leaves the field for the files; letters typed there go on with the search.
+            if (key === Qt.Key_Down) {
+                if (f.count === 0) return true
+                root.pane.forceActiveFocus()
+                f.moveTo(f.current + 1, false, false)
                 return true
             }
             if (key === Qt.Key_Return || key === Qt.Key_Enter) {
@@ -246,7 +242,7 @@ Item {
             return false
         }
         onAccepted: root.resultAction("open")
-        onEscaped: root.escapeSearch()
+        onEscaped: root.clearSearch()
     }
 
     Row {

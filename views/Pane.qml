@@ -287,7 +287,7 @@ FocusScope {
         }
         if (k === Qt.Key_Escape) {
             if (root.filterOpen || f.narrowed) root.closeFilter()
-            else if (f.mode === "search" || root.browser.head.searchOpen) root.browser.head.escapeSearch()
+            else if (f.mode === "search" || root.browser.head.searchOpen) root.browser.head.clearSearch()
             else if (f.selCount > 0) f.clearSel()
             else if (f.deep) f.setDeep(false)
             else if (root.browser.chooser) root.browser.cancelChooser()

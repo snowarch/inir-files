@@ -37,7 +37,7 @@ FocusScope {
     function close(): void {
         root.levels = []
         root.currents = []
-        if (root.returnFocus) root.returnFocus.forceActiveFocus()
+        if (root.returnFocus?.visible) root.returnFocus.forceActiveFocus()
     }
     function setCurrent(level: int, index: int): void {
         if (root.currents[level] === index) return
