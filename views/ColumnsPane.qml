@@ -187,7 +187,7 @@ Item {
         // Rows are kept and handed to other entries as a column scrolls: one leaves with nothing of the last entry's.
         ListView.onPooled: { row.dropping = false; spring.stop() }
         Rectangle {
-            readonly property real r: Theme.dp(8)
+            readonly property real r: Theme.round(8)
             anchors.fill: parent
             anchors.leftMargin: Theme.dp(5)
             anchors.rightMargin: Theme.dp(5)

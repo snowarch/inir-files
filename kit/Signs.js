@@ -80,7 +80,7 @@ var all = {
     link_off: "!",
     lock: "#",
     logout: "←",
-    manage_search: "/",
+    manage_search: "⌕",
     match_case: "Aa",
     more_horiz: "…",
     movie: "▶",
