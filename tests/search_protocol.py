@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zipfile
 
 CORE = Path(__file__).resolve().parents[1] / "core/target/release/inir-files-core"
 
@@ -77,11 +78,11 @@ def main():
             first = None
             while True:
                 msg = receive(lambda m: m.get("event") == "search" and m.get("token") == token)
-                for path in msg.get("removed", []):
-                    results.pop(path, None)
-                if msg["entries"] and first is None:
+                # Each batch is the whole answer so far, best first.
+                if msg.get("entries") and first is None:
                     first = (time.monotonic() - start) * 1000
-                results.update((e["path"], e) for e in msg["entries"])
+                if "entries" in msg:
+                    results = {e["path"]: e for e in msg["entries"]}
                 if msg.get("done"):
                     print(f"{token}: {len(results)} results in {(time.monotonic()-start)*1000:.1f} ms; first={first}")
                     return list(results.values()), msg
@@ -111,6 +112,19 @@ def main():
             assert names(search("heavy-content-include", "heavy-only content", content=True, includeHeavy=True)) == {"heavy-needle.txt"}
             assert names(search("size", "large", minSize=1000000, maxSize=100000000)) == {"large.bin"}
             assert not names(search("size-excluded", "large", maxSize=1000000))
+            # Words may be in the folders above, a slip still finds it, and filters alone are a question.
+            assert names(search("trail", "nested final")) == {"Report final.txt"}
+            assert names(search("without", "report -final -old")) == {"Report.txt", "Report.png"}
+            assert names(search("slip", "reprot")) >= {"Report.txt"}
+            assert "large.bin" in names(search("no-words", "", minSize=1000000))
+            assert [e["name"] for e in search("newest", "report", sort="mtime")[0]][0] == "Report-old.txt"
+            assert names(search("two-words-inside", "needle unique", content=True, recursive=False)) == {"Report.txt", "ignored.txt"}
+            document = root / "Carta.odt"
+            with zipfile.ZipFile(document, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("content.xml", "<text:p>Señor director</text:p><text:p>le escribo</text:p>")
+            paper = search("paper", "senor director", content=True)[0]
+            assert [e["name"] for e in paper] == ["Carta.odt"] and paper[0]["snippet"] == "Señor director", paper
+            document.unlink()
             result, done = search("limit", "*.txt", limit=100)
             assert len(result) == 100 and done["limited"]
             result, done = search("empty", "zzzzz_no_match")

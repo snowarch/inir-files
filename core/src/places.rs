@@ -192,22 +192,66 @@ pub fn devices() -> Vec<Value> {
     out
 }
 
+const NET: &[&str] = &["cifs", "smb3", "nfs", "nfs4", "sshfs", "fuse.sshfs", "fuse.rclone", "9p", "fuse.s3fs", "davfs", "fuse.davfs2"];
+
+/// The shares /etc/fstab keeps: where, from where and of what kind. They are the machine's own and stay in their place
+/// while asleep.
+fn fixed_shares(fstab: &str) -> Vec<(String, String, String)> {
+    fstab.lines().map(str::trim).filter(|l| !l.starts_with('#')).filter_map(|l| {
+        let mut f = l.split_whitespace();
+        let (source, at, kind) = (f.next()?, f.next()?, f.next()?);
+        (NET.contains(&kind) && at.starts_with('/')).then(|| (util::unescape_mount(at), util::unescape_mount(source), kind.to_string()))
+    }).collect()
+}
+
+/// The room of a filesystem that may not answer: a server that went away holds whoever asks, so one thread waits for it
+/// and the places go on with what was last known.
+fn space_soon(path: &str) -> (u64, u64) {
+    use std::sync::{mpsc, LazyLock, Mutex};
+    static KNOWN: LazyLock<Mutex<HashMap<String, (bool, (u64, u64))>>> = LazyLock::new(Default::default);
+    let last = {
+        let mut known = KNOWN.lock().unwrap();
+        let slot = known.entry(path.to_string()).or_default();
+        if slot.0 { return slot.1; }
+        slot.0 = true;
+        slot.1
+    };
+    let (tx, rx) = mpsc::channel();
+    let at = path.to_string();
+    std::thread::spawn(move || {
+        let space = util::fs_space(Path::new(&at)).unwrap_or((0, 0));
+        KNOWN.lock().unwrap().insert(at, (false, space));
+        let _ = tx.send(space);
+    });
+    rx.recv_timeout(std::time::Duration::from_millis(400)).unwrap_or(last)
+}
+
 /// Network shares and FUSE mounts: sshfs, rclone, SMB, NFS, and what GVfs exposes (phones over MTP, smb:// shares).
 pub fn network() -> Vec<Value> {
     let mut out = Vec::new();
     let text = fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    let fixed = fixed_shares(&fs::read_to_string("/etc/fstab").unwrap_or_default());
+    // Mounted when someone walks in: asking such a share for its room would keep it from ever going back to sleep.
+    let woken: HashSet<String> = text.lines().filter_map(|l| l.split_once(" - ")).filter(|(_, r)| r.starts_with("autofs "))
+        .filter_map(|(l, _)| l.split(' ').nth(4).map(util::unescape_mount)).collect();
+    let mut up = HashSet::new();
     for line in text.lines() {
         let Some((left, right)) = line.split_once(" - ") else { continue };
         let mount = left.split(' ').nth(4).unwrap_or("").replace("\\040", " ");
         let mut r = right.split(' ');
         let fstype = r.next().unwrap_or("");
         let source = r.next().unwrap_or("").replace("\\040", " ");
-        let net = ["cifs", "smb3", "nfs", "nfs4", "fuse.sshfs", "fuse.rclone", "9p", "fuse.s3fs", "davfs", "fuse.davfs2"].contains(&fstype);
-        if net {
-            let (size, free) = util::fs_space(Path::new(&mount)).unwrap_or((0, 0));
-            out.push(json!({"path": mount, "label": util::name_of(Path::new(&mount)), "source": source, "fstype": fstype, "size": size, "free": free, "kind": "share"}));
+        if NET.contains(&fstype) && up.insert(mount.clone()) {
+            let (size, free) = if woken.contains(&mount) { (0, 0) } else { space_soon(&mount) };
+            out.push(json!({"path": mount, "label": util::name_of(Path::new(&mount)), "source": source, "fstype": fstype, "size": size, "free": free, "kind": "share",
+                "mounted": true, "fixed": fixed.iter().any(|f| f.0 == mount)}));
         }
     }
+    for (at, source, kind) in fixed.iter().filter(|f| !up.contains(&f.0)) {
+        out.push(json!({"path": at, "label": util::name_of(Path::new(at)), "source": source, "fstype": kind, "size": 0, "free": 0, "kind": "share",
+            "mounted": woken.contains(at), "fixed": true}));
+    }
+    out.sort_by_key(|s| s["label"].as_str().unwrap_or("").to_lowercase());
     if let Ok(rd) = fs::read_dir(util::gvfs_dir()) {
         for de in rd.flatten() {
             let name = de.file_name().to_string_lossy().into_owned();
@@ -217,7 +261,7 @@ pub fn network() -> Vec<Value> {
             let host = if host.is_empty() { scheme } else { host };
             let share = rest.split(',').find_map(|kv| kv.strip_prefix("share=")).unwrap_or("");
             let decode = |s: &str| percent_encoding::percent_decode_str(s).decode_utf8_lossy().replace('_', " ");
-            out.push(json!({"path": de.path().to_string_lossy(), "label": decode(host), "host": decode(host), "share": decode(share), "source": name, "fstype": scheme, "size": 0, "free": 0, "kind": if scheme == "mtp" || scheme == "gphoto2" { "phone" } else { "share" }}));
+            out.push(json!({"path": de.path().to_string_lossy(), "label": decode(host), "host": decode(host), "share": decode(share), "source": name, "fstype": scheme, "size": 0, "free": 0, "mounted": true, "fixed": false, "kind": if scheme == "mtp" || scheme == "gphoto2" { "phone" } else { "share" }}));
         }
     }
     out
@@ -247,6 +291,11 @@ pub fn places() -> Value {
 
 pub fn mount(req: &Value) -> Result<Value, String> {
     let device = req["device"].as_str().unwrap_or("");
+    // A share of /etc/fstab goes by its place.
+    if let Some(path) = req["path"].as_str().filter(|p| device.is_empty() && !p.is_empty()) {
+        let (ok, err) = util::run_status("mount", &[path]);
+        return if ok { Ok(json!({"path": path})) } else { Err(err) };
+    }
     let out = std::process::Command::new("udisksctl").args(["mount", "-b", device]).output().map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     if !out.status.success() {
@@ -304,6 +353,12 @@ pub fn recent(ctx: &Ctx) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fstab_keeps_its_shares_and_nothing_else() {
+        let found = super::fixed_shares("# nfs /no nfs\nUUID=1 / btrfs rw 0 0\n10.0.0.2:/mnt/HDD1/Others /mnt/Others\\040D1  nfs  noauto,x-systemd.automount 0 0\n//nas/media /mnt/media cifs user 0 0\n");
+        assert_eq!(found.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["/mnt/Others D1", "/mnt/media"]);
+    }
+
     use super::*;
 
     #[test]

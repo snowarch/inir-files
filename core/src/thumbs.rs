@@ -19,6 +19,13 @@ struct Job {
     path: PathBuf,
     size: String,
     ahead: bool,
+    // A picture is made here in milliseconds; a film or a document waits for another program.
+    quick: bool,
+}
+
+fn quick(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "" | "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "svg" | "ico" | "tif" | "tiff")
 }
 
 // What waits, and a set of it so an ask need not walk the line. The far end goes when the line is full.
@@ -29,6 +36,8 @@ struct Line {
 }
 
 const LINE_CAP: usize = 1024;
+// By version: a release that learns a format tries again what an older one could not read.
+const FAILED: &str = concat!("fail/inir-files-", env!("CARGO_PKG_VERSION"));
 
 struct Thumbnailer {
     mimes: Vec<String>,
@@ -174,7 +183,8 @@ impl Thumbs {
     /// Asks for pictures. What is on screen goes to the head of the line, the newest first. Asked `ahead` (the rest of
     /// a folder, before it is scrolled to), they go to the far end in the order given, and only when not already asked.
     /// When `replace_ahead` is true (a new folder), stale background prefetch jobs from previous folders are dropped.
-    pub fn request(&self, paths: Vec<PathBuf>, size: &str, ahead: bool, replace_ahead: bool) {
+    /// Gives back what a full line had to let go, so whoever waits for it can ask again.
+    pub fn request(&self, paths: Vec<PathBuf>, size: &str, ahead: bool, replace_ahead: bool) -> Vec<(PathBuf, String)> {
         let mut q = self.queue.lock().unwrap();
         if replace_ahead {
             let mut kept = VecDeque::with_capacity(q.jobs.len());
@@ -200,17 +210,21 @@ impl Thumbs {
                 }
                 continue;
             }
-            let job = Job { path: key.0.clone(), size: key.1.clone(), ahead };
+            let job = Job { quick: quick(&key.0), path: key.0.clone(), size: key.1.clone(), ahead };
             q.held.insert(key);
             if ahead { q.jobs.push_front(job) } else { q.jobs.push_back(job) }
         }
+        let mut let_go = Vec::new();
         while q.jobs.len() > LINE_CAP {
             if let Some(j) = q.jobs.pop_front() {
-                q.held.remove(&(j.path, j.size));
+                let key = (j.path, j.size);
+                q.held.remove(&key);
+                if !j.ahead { let_go.push(key); }
             }
         }
         drop(q);
         self.wake.notify_all();
+        let_go
     }
 
     pub fn clear(&self) {
@@ -242,8 +256,11 @@ fn trim_heap() {}
 // Workers at lower priority than the interface: bounded to avoid multiplying glibc malloc arenas and peak decode RAM.
 pub fn start(ctx: Arc<Ctx>) {
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    for _ in 0..(cores / 2).clamp(2, 6) {
+    let workers = (cores / 2).clamp(2, 6);
+    for n in 0..workers {
         let ctx = ctx.clone();
+        // A third of them take only pictures: a folder of films never holds up the photos beside them.
+        let quick_only = n < workers.div_ceil(3);
         std::thread::spawn(move || loop {
             unsafe {
                 let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
@@ -252,7 +269,8 @@ pub fn start(ctx: Arc<Ctx>) {
             let job = {
                 let mut q = ctx.thumbs.queue.lock().unwrap();
                 loop {
-                    if let Some(j) = q.jobs.pop_back() {
+                    let at = if quick_only { q.jobs.iter().rposition(|j| j.quick) } else { q.jobs.len().checked_sub(1) };
+                    if let Some(j) = at.and_then(|at| q.jobs.remove(at)) {
                         break j;
                     }
                     q = ctx.thumbs.wake.wait(q).unwrap();
@@ -280,7 +298,7 @@ fn cache_path(cache: &Path, path: &Path, size: &str) -> PathBuf {
 
 /// What an older version left on the system's disk for a file of an encrypted volume.
 fn forget_outside(path: &Path) {
-    for size in ["normal", "large", "x-large", "xx-large", "fail/inir-files"] {
+    for size in ["normal", "large", "x-large", "xx-large", FAILED] {
         let _ = fs::remove_file(cache_path(&util::cache_home(), path, size));
     }
 }
@@ -458,7 +476,7 @@ pub fn make(ctx: &Ctx, path: &Path, size: &str) -> Option<String> {
             return Some(p.to_string_lossy().into_owned());
         }
     }
-    let fail = cache_path(&cache, path, "fail/inir-files");
+    let fail = cache_path(&cache, path, FAILED);
     if fresh(&fail, mtime) {
         return None;
     }
@@ -518,8 +536,12 @@ pub fn make(ctx: &Ctx, path: &Path, size: &str) -> Option<String> {
         }
         return Some(out.to_string_lossy().into_owned());
     }
-    // Remember the failure for this version of the file, so it is not tried on every visit.
-    save_tagged(&image::DynamicImage::new_rgba8(1, 1), &fail, path, mtime);
+    // Remember the failure for this version of the file, so it is not tried on every visit. One written a moment ago may
+    // still be on its way in.
+    let settled = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok_and(|now| now.as_secs() as i64 - mtime > 20);
+    if settled {
+        save_tagged(&image::DynamicImage::new_rgba8(1, 1), &fail, path, mtime);
+    }
     None
 }
 

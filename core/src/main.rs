@@ -170,7 +170,9 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
             }
             let ahead = req["ahead"].as_bool().unwrap_or(false);
             let replace_ahead = req["replaceAhead"].as_bool().unwrap_or(false);
-            ctx.thumbs.request(list, &size, ahead, replace_ahead);
+            for (path, size) in ctx.thumbs.request(list, &size, ahead, replace_ahead) {
+                ctx.out.event("thumb", json!({"path": path.to_string_lossy(), "size": size, "again": true}));
+            }
             Ok(json!({}))
         }
         // Slow (a PDF page takes a moment): drawn on its own thread, the answer comes when it is ready.
@@ -267,6 +269,12 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
 fn main() {
     if std::env::args().any(|a| a == "--clip") {
         std::process::exit(clip::main());
+    }
+    // ripgrep asks for the words of a PDF or an office document (search.rs).
+    if std::env::var_os("INIR_FILES_TEXT").is_some() {
+        use std::io::Write as _;
+        let _ = std::io::stdout().write_all(std::env::args_os().nth(1).map(|p| search::text_of(p.as_ref())).unwrap_or_default().as_bytes());
+        return;
     }
     if std::env::args().any(|a| a == "--admin-helper") {
         admin::run_helper();

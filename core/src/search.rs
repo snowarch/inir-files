@@ -1,9 +1,10 @@
 use crate::util;
 use crate::Ctx;
 use serde_json::{json, Value};
+use std::cmp::Ordering as Order;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -25,95 +26,188 @@ fn excluded(path: &std::path::Path, root: &std::path::Path, include_heavy: bool)
     false
 }
 
-#[cfg(test)]
-fn score(name: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32> {
-    score_folded(name, &util::fold(name), terms, glob)
+// ---- what is asked for
+
+/// The words of a search. A name has to hold every word, though with several words some may be in the folders above it.
+/// "Quoted words" stay together and -word leaves out what holds it.
+struct Query {
+    want: Vec<String>,
+    not: Vec<String>,
+    whole: String,
+    glob: Option<Vec<char>>,
 }
 
-fn score_folded(name: &str, folded: &str, terms: &[String], glob: Option<&[char]>) -> Option<u32> {
-    if let Some(g) = glob {
-        let chars: Vec<char> = folded.chars().collect();
-        let stem_match = !g.contains(&'.') && {
-            let (stem, ext) = util::split_ext(folded);
-            !ext.is_empty() && glob_match(g, &stem.chars().collect::<Vec<_>>())
-        };
-        return (glob_match(g, &chars) || stem_match).then_some(10);
+impl Query {
+    fn new(text: &str) -> Self {
+        let folded = util::fold(text.trim());
+        if folded.contains('*') || folded.contains('?') {
+            return Query { want: Vec::new(), not: Vec::new(), glob: Some(folded.chars().collect()), whole: folded };
+        }
+        let mut words: Vec<(bool, String)> = Vec::new();
+        let mut chars = folded.chars().peekable();
+        while let Some(&c) = chars.peek() {
+            if c.is_whitespace() {
+                chars.next();
+                continue;
+            }
+            let mut not = false;
+            if c == '-' {
+                chars.next();
+                not = chars.peek().is_some_and(|n| !n.is_whitespace() && *n != '-');
+                if !not {
+                    words.push((false, "-".into()));
+                    continue;
+                }
+            }
+            let quoted = chars.peek() == Some(&'"');
+            if quoted {
+                chars.next();
+            }
+            let mut word = String::new();
+            while let Some(&n) = chars.peek() {
+                if if quoted { n == '"' } else { n.is_whitespace() } {
+                    break;
+                }
+                word.push(n);
+                chars.next();
+            }
+            if quoted {
+                chars.next();
+            }
+            if !word.is_empty() {
+                words.push((not, word));
+            }
+        }
+        // Only words to leave out would list the whole disk: then the dash is part of the word.
+        if words.iter().all(|(not, _)| *not) {
+            words = words.into_iter().map(|(_, w)| (false, format!("-{w}"))).collect();
+        }
+        let (not, want): (Vec<_>, Vec<_>) = words.into_iter().partition(|(not, _)| *not);
+        let want: Vec<String> = want.into_iter().map(|w| w.1).collect();
+        Query { whole: want.join(" "), want, not: not.into_iter().map(|w| w.1).collect(), glob: None }
     }
-    if terms.is_empty() {
-        return None;
-    }
-    if terms.len() == 1 {
-        if folded == terms[0] { return Some(0); }
-        let (stem, ext) = util::split_ext(folded);
-        if !ext.is_empty() && stem == terms[0] { return Some(1); }
-    }
-    let mut sub = 0u32;
-    let mut all_sub = true;
-    for t in terms {
-        if let Some(at) = folded.find(t.as_str()) {
-            sub += if at == 0 {
-                0
-            } else if folded[..at].ends_with([' ', '-', '_', '.']) || {
-                let i = folded[..at].chars().count();
-                name.chars().nth(i).is_some_and(char::is_uppercase)
-                    && name.chars().nth(i.saturating_sub(1)).is_some_and(char::is_lowercase)
-            } {
-                1
-            } else {
-                3
+
+    /// How well a name answers, lower is better, and whether only loosely (initials, a slip of the fingers): loose ones
+    /// show when little else does. `trail` is the folded path of the folders between the place searched and the name.
+    fn score(&self, name: &str, folded: &str, trail: &str) -> Option<(u32, bool)> {
+        if let Some(g) = &self.glob {
+            let chars: Vec<char> = folded.chars().collect();
+            let stem_match = !g.contains(&'.') && {
+                let (stem, ext) = util::split_ext(folded);
+                !ext.is_empty() && glob_match(g, &stem.chars().collect::<Vec<_>>())
             };
-        } else {
-            all_sub = false;
-            break;
+            return (glob_match(g, &chars) || stem_match).then_some((10, false));
         }
+        if self.not.iter().any(|t| folded.contains(t.as_str())) {
+            return None;
+        }
+        if self.want.is_empty() || folded == self.whole {
+            return Some((0, false));
+        }
+        let (stem, ext) = util::split_ext(folded);
+        if !ext.is_empty() && stem == self.whole {
+            return Some((1, false));
+        }
+        let (mut sum, mut named, mut loose) = (0, 0, false);
+        for t in &self.want {
+            if let Some(at) = word_score(name, folded, t) {
+                sum += at;
+                named += 1;
+            } else if self.want.len() > 1 && trail.contains(t.as_str()) {
+                sum += 14;
+            } else if let Some(at) = loose_score(name, folded, t) {
+                sum += at;
+                named += 1;
+                loose = true;
+            } else {
+                return None;
+            }
+        }
+        if named == 0 {
+            return None;
+        }
+        let together = self.want.len() > 1 && folded.contains(&self.whole);
+        Some((2 + sum.saturating_sub(u32::from(together) * 2), loose))
     }
-    if all_sub {
-        return Some(sub.saturating_add(2).min(15));
-    }
-    if terms.len() == 1 && terms[0].chars().count() >= 3 && terms[0].chars().all(char::is_alphanumeric) {
-        return fuzzy_score(name, folded, &terms[0]);
-    }
-    None
 }
 
-fn fuzzy_score(orig: &str, folded: &str, needle: &str) -> Option<u32> {
-    let n: Vec<char> = needle.chars().collect();
-    let h: Vec<char> = folded.chars().collect();
-    let o: Vec<char> = orig.chars().collect();
-    if n.len() > h.len() {
-        return None;
+fn starts_word(chars: &[char], i: usize) -> bool {
+    if i == 0 {
+        return true;
     }
-    let mut ni = 0usize;
-    let mut prev: Option<usize> = None;
-    let mut gaps = 0u32;
-    let mut bonus = 0u32;
-    for (hi, &ch) in h.iter().enumerate() {
-        if ch == n[ni] {
-            if let Some(p) = prev {
-                if hi == p + 1 {
-                    bonus += 2;
-                } else {
-                    gaps += (hi - p - 1) as u32;
-                }
-            } else if hi == 0 {
-                bonus += 3;
-            }
-            if hi > 0 {
-                let prev_c = o.get(hi - 1).copied().unwrap_or(' ');
-                let curr_c = o.get(hi).copied().unwrap_or(' ');
-                if matches!(prev_c, ' ' | '-' | '_' | '.') || (curr_c.is_uppercase() && prev_c.is_lowercase()) {
-                    bonus += 2;
-                }
-            }
-            prev = Some(hi);
-            ni += 1;
-            if ni == n.len() {
-                let base = 32u32.saturating_add(gaps.min(60));
-                return Some(base.saturating_sub(bonus.min(12)));
-            }
+    let (Some(&p), Some(&c)) = (chars.get(i - 1), chars.get(i)) else { return true };
+    !p.is_alphanumeric() || c.is_uppercase() && p.is_lowercase() || c.is_numeric() != p.is_numeric()
+}
+
+/// Where a word stands in a name: at its start, at the start of a word in it, or inside one.
+fn word_score(name: &str, folded: &str, t: &str) -> Option<u32> {
+    let first = folded.find(t)?;
+    if first == 0 {
+        return Some(if folded[t.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric()) { 0 } else { 1 });
+    }
+    // Folding can drop marks, so places in the folded name count only when both have as many letters.
+    let name: Vec<char> = name.chars().collect();
+    let same = folded.chars().count() == name.len();
+    let plain: Vec<char>;
+    let shape = if same { &name } else { plain = folded.chars().collect(); &plain };
+    let mut at = first;
+    loop {
+        if starts_word(shape, folded[..at].chars().count()) {
+            return Some(4);
+        }
+        let next = at + folded[at..].chars().next().map_or(1, char::len_utf8);
+        match folded[next..].find(t) {
+            Some(more) => at = next + more,
+            None => return Some(if t.chars().count() < 3 { 16 } else { 9 }),
         }
     }
-    None
+}
+
+/// The first letters of its words ("hpq" for HomePane.qml), or one or two slips in a word ("bariloceh").
+fn loose_score(name: &str, folded: &str, t: &str) -> Option<u32> {
+    let n: Vec<char> = t.chars().collect();
+    if n.len() < 3 || !n.iter().all(|c| c.is_alphanumeric()) {
+        return None;
+    }
+    let f: Vec<char> = folded.chars().collect();
+    let shape: Vec<char> = name.chars().collect();
+    let shape = if shape.len() == f.len() { &shape } else { &f };
+    let (mut at, mut last) = (0, None);
+    for (i, c) in f.iter().enumerate() {
+        if at < n.len() && *c == n[at] && (starts_word(shape, i) || last.is_some_and(|l| l + 1 == i)) {
+            last = Some(i);
+            at += 1;
+        }
+    }
+    if at == n.len() {
+        return Some(40);
+    }
+    if n.len() < 5 || n.iter().any(|c| c.is_numeric()) {
+        return None;
+    }
+    let slips = if n.len() < 8 { 1 } else { 2 };
+    folded.split(|c: char| !c.is_alphanumeric()).filter(|w| w.starts_with(n[0]))
+        .filter_map(|w| slipped(&n, &w.chars().take(n.len() + slips).collect::<Vec<_>>(), slips)).min().map(|d| 44 + d as u32)
+}
+
+/// Letters missed, added, changed or swapped between a word written and the start of another, up to `most`.
+fn slipped(a: &[char], b: &[char], most: usize) -> Option<usize> {
+    if b.len() + most < a.len() {
+        return None;
+    }
+    let mut rows: Vec<Vec<usize>> = vec![(0..=b.len()).collect()];
+    for i in 1..=a.len() {
+        let mut row = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let same = usize::from(a[i - 1] != b[j - 1]);
+            row[j] = (rows[i - 1][j - 1] + same).min(rows[i - 1][j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                row[j] = row[j].min(rows[i - 2][j - 2] + 1);
+            }
+        }
+        rows.push(row);
+    }
+    rows[a.len()].iter().skip(a.len().saturating_sub(most)).min().copied().filter(|d| *d <= most)
 }
 
 fn glob_match(p: &[char], n: &[char]) -> bool {
@@ -147,6 +241,11 @@ struct SearchFilter<'a> {
 }
 
 impl SearchFilter<'_> {
+    fn any(&self) -> bool {
+        !self.kind.is_empty() || self.modified_after > 0.0 || self.min_size > 0 || self.max_size > 0
+    }
+
+
     fn accepts(&self, e: &Value) -> bool {
         let kind = if e["dir"].as_bool().unwrap_or(false) {
             "folder"
@@ -167,70 +266,129 @@ impl SearchFilter<'_> {
     }
 }
 
-type Rank = (u32, usize, String, String);
 
-#[cfg(test)]
-fn rank(score: u32, path: &std::path::Path) -> Rank {
-    rank_folded(score, path, util::fold(&util::name_of(path)))
+// ---- what is found, in the order asked for
+
+/// The order of the results. Everything found is ranked here, so the best come first whatever the limit.
+struct Ranking<'a> {
+    by: &'a str,
+    desc: bool,
+    everything: bool,
+    root: &'a Path,
+    now: f64,
+    visited: HashSet<String>,
 }
 
-fn rank_folded(score: u32, path: &std::path::Path, folded: String) -> Rank {
-    (score, path.components().count(), folded, path.to_string_lossy().into_owned())
+#[derive(PartialEq, Eq)]
+struct Key {
+    first: i64,
+    text: String,
+    path: String,
+    flip: bool,
 }
+
+impl Ord for Key {
+    fn cmp(&self, other: &Self) -> Order {
+        let text = util::natural_order(&self.text, &other.text);
+        self.first.cmp(&other.first).then(if self.flip { text.reverse() } else { text }).then_with(|| self.path.cmp(&other.path))
+    }
+}
+impl PartialOrd for Key {
+    fn partial_cmp(&self, other: &Self) -> Option<Order> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ranking<'_> {
+    /// By relevance: how well the name answers, then the nearer, the newer, and the folders the person goes to.
+    fn relevance(&self, score: u32, path: &Path, mtime: f64, dir: bool) -> i64 {
+        if self.everything {
+            return -(mtime as i64);
+        }
+        let depth = path.strip_prefix(self.root).unwrap_or(path).components().count().min(8) as i64;
+        let days = (self.now - mtime) / 86_400_000.0;
+        let age = if days < 1.0 { 0 } else if days < 7.0 { 1 } else if days < 31.0 { 3 } else if days < 365.0 { 5 } else { 7 };
+        let known = dir && self.visited.contains(path.to_string_lossy().as_ref());
+        score as i64 * 8 + depth + age - i64::from(dir) - i64::from(known) * 12
+    }
+
+    fn key(&self, score: u32, path: &Path, folded: String, e: &Value) -> Key {
+        let signed = |v: f64| if self.desc { -(v as i64) } else { v as i64 };
+        let (first, text) = match self.by {
+            "name" => (0, folded),
+            "mtime" => (signed(e["mtime"].as_f64().unwrap_or(0.0)), folded),
+            "size" => (signed(e["size"].as_f64().unwrap_or(0.0)), folded),
+            "kind" => (0, format!("{}\u{1}{folded}", e["kind"].as_str().unwrap_or(""))),
+            "ext" => (0, format!("{}\u{1}{folded}", util::split_ext(&folded).1)),
+            _ => (self.relevance(score, path, e["mtime"].as_f64().unwrap_or(0.0), e["dir"].as_bool().unwrap_or(false)), folded),
+        };
+        Key { first, text, path: path.to_string_lossy().into_owned(), flip: self.desc && matches!(self.by, "name" | "kind" | "ext") }
+    }
+}
+
+const FIRST_LOOK: usize = 200;
+const LOOSE: usize = 40;
 
 struct Best {
     limit: usize,
-    rows: BTreeMap<Rank, Value>,
-    first: HashSet<String>,
-    pending: Vec<(u32, Value)>,
+    rows: BTreeMap<Key, Value>,
+    loose: BTreeMap<Key, Value>,
     limited: bool,
+    changed: bool,
+    sent: bool,
     last: Instant,
-    emitted: bool,
 }
 
 impl Best {
     fn new(limit: usize) -> Self {
-        Self { limit, rows: BTreeMap::new(), first: HashSet::new(), pending: Vec::new(), limited: false, last: Instant::now(), emitted: false }
+        Self { limit, rows: BTreeMap::new(), loose: BTreeMap::new(), limited: false, changed: false, sent: false, last: Instant::now() }
     }
 
-    fn offer(&mut self, key: Rank, e: Value) {
-        if self.rows.contains_key(&key) { return; }
-        if self.rows.len() < self.limit {
-            self.first.insert(key.3.clone());
-            self.pending.push((key.0, e.clone()));
-        } else {
+    fn offer(&mut self, key: Key, loose: bool, e: Value) {
+        if loose {
+            self.loose.insert(key, e);
+            if self.loose.len() > LOOSE {
+                self.loose.pop_last();
+            }
+            return;
+        }
+        if self.rows.len() >= self.limit {
             self.limited = true;
-            if self.rows.last_key_value().is_some_and(|(worst, _)| &key >= worst) { return; }
+            if self.rows.last_key_value().is_some_and(|(worst, _)| &key >= worst) {
+                return;
+            }
             self.rows.pop_last();
         }
         self.rows.insert(key, e);
+        self.changed = true;
     }
 
+    /// The best so far, whole and in order: the first soon after it starts, then a few times a second while it moves.
     fn publish(&mut self, ctx: &Ctx, token: &str, scanned: usize) {
-        if self.pending.len() >= 128 || (!self.emitted && !self.pending.is_empty()) || self.last.elapsed() >= Duration::from_millis(90) {
-            self.emitted |= !self.pending.is_empty();
-            flush(ctx, token, &mut self.pending, false, scanned, false, 0);
-            self.last = Instant::now();
+        if self.last.elapsed() < Duration::from_millis(if self.sent { 220 } else { 50 }) {
+            return;
         }
+        self.last = Instant::now();
+        let mut m = json!({"token": token, "done": false, "scanned": scanned, "count": self.rows.len()});
+        if self.changed {
+            m["entries"] = self.rows.values().take(FIRST_LOOK).cloned().collect();
+            self.changed = false;
+            self.sent = true;
+        }
+        ctx.out.event("search", m);
     }
 
-    fn finish(&mut self, ctx: &Ctx, token: &str, scanned: usize, skipped: usize) {
-        let kept: HashSet<_> = self.rows.keys().map(|k| &k.3).collect();
-        let removed: Vec<_> = self.first.iter().filter(|p| !kept.contains(p)).cloned().collect();
-        if removed.is_empty() {
-            flush(ctx, token, &mut self.pending, true, scanned, self.limited, skipped);
-        } else {
-            if !self.pending.is_empty() { flush(ctx, token, &mut self.pending, false, scanned, false, 0); }
-            let entries: Vec<_> = self.rows.iter().filter(|(k, _)| !self.first.contains(&k.3)).map(|(_, e)| e).collect();
-            for chunk in removed.chunks(128) {
-                ctx.out.event("search", json!({"token":token,"entries":[],"removed":chunk,"done":false,"scanned":scanned}));
-            }
-            for chunk in entries.chunks(128) {
-                ctx.out.event("search", json!({"token":token,"entries":chunk,"done":false,"scanned":scanned}));
-            }
-            flush(ctx, token, &mut self.pending, true, scanned, self.limited, skipped);
+    fn finish(mut self, ctx: &Ctx, token: &str, scanned: usize, skipped: usize) {
+        let mut entries: Vec<Value> = std::mem::take(&mut self.rows).into_values().collect();
+        if entries.len() < 12 {
+            entries.extend(std::mem::take(&mut self.loose).into_values());
         }
+        ctx.out.event("search", json!({"token": token, "count": entries.len(), "entries": entries, "done": true, "scanned": scanned, "limited": self.limited, "skipped": skipped}));
     }
+}
+
+fn failed(ctx: &Ctx, token: &str, error: &str) {
+    ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "scanned": 0, "error": error}));
 }
 
 struct Queue {
@@ -239,68 +397,66 @@ struct Queue {
     active: usize,
 }
 
+struct Asked<'a> {
+    token: &'a str,
+    hidden: bool,
+    recursive: bool,
+    heavy: bool,
+    limit: usize,
+    filter: SearchFilter<'a>,
+    rank: Ranking<'a>,
+}
+
 pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
     if stop.load(Ordering::Relaxed) { return; }
-    let token = req["token"].as_str().unwrap_or("").to_string();
     let root = PathBuf::from(req["root"].as_str().unwrap_or("/"));
-    let query = req["query"].as_str().unwrap_or("").trim().to_string();
-    let hidden = req["hidden"].as_bool().unwrap_or(false);
-    let limit = req["limit"].as_u64().unwrap_or(3000).clamp(1, 3000) as usize;
-    let recursive = req["recursive"].as_bool().unwrap_or(true);
-    let include_heavy = req["includeHeavy"].as_bool().unwrap_or(false);
+    let text = req["query"].as_str().unwrap_or("").trim();
+    let flag = |k: &str| req[k].as_bool().unwrap_or(false);
     let filter = SearchFilter { kind: req["kind"].as_str().unwrap_or(""), modified_after: req["modifiedAfter"].as_f64().unwrap_or(0.0), min_size: req["minSize"].as_u64().unwrap_or(0), max_size: req["maxSize"].as_u64().unwrap_or(0) };
-    if query.is_empty() {
-        ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "scanned": 0}));
-        return;
-    }
-    if req["indexed"].as_bool().unwrap_or(false) {
-        if req["content"].as_bool().unwrap_or(false) {
-            ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "error": "indexcontent"}));
-        } else {
-            indexed(ctx, &token, &query, hidden, include_heavy, limit, &filter, stop);
-        }
+    let content = flag("content") && !text.is_empty();
+    let query = Query::new(text);
+    let ask = Asked {
+        token: req["token"].as_str().unwrap_or(""),
+        hidden: flag("hidden"),
+        recursive: req["recursive"].as_bool().unwrap_or(true),
+        heavy: flag("includeHeavy"),
+        limit: req["limit"].as_u64().unwrap_or(2000).clamp(1, 5000) as usize,
+        rank: Ranking {
+            by: req["sort"].as_str().unwrap_or("relevance"), desc: flag("desc"), everything: text.is_empty(), root: &root,
+            now: util::millis(Ok(std::time::SystemTime::now())),
+            visited: req["visited"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(str::to_string).collect(),
+        },
+        filter,
+    };
+    // With no words, the filters alone say what is wanted: every picture of this week.
+    if text.is_empty() && !ask.filter.any() {
+        ctx.out.event("search", json!({"token": ask.token, "entries": [], "done": true, "scanned": 0}));
         return;
     }
     if let Err(e) = fs::read_dir(&root) {
-        ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "error": crate::list::error_code(&e)}));
+        failed(ctx, ask.token, &crate::list::error_code(&e));
         return;
     }
-    if req["content"].as_bool().unwrap_or(false) {
-        content(ctx, &token, &root, &query, hidden, recursive, include_heavy, limit, &filter, stop);
-        return;
+    if content {
+        contents(ctx, &ask, &query, &root, stop);
+    } else if !flag("indexed") || !indexed(ctx, &ask, &query, &stop) {
+        // No index on this computer: the disk itself is read.
+        crawl(ctx, &ask, &query, &root, stop);
     }
+}
 
-    let folded = util::fold(&query);
-    let glob: Option<Vec<char>> = (folded.contains('*') || folded.contains('?')).then(|| folded.chars().collect());
-    let terms: Vec<String> = folded.split_whitespace().map(str::to_string).collect();
+fn crawl(ctx: &Ctx, ask: &Asked, query: &Query, root: &Path, stop: Arc<AtomicBool>) {
     let roles = crate::places::roles();
-    let mut seen = HashSet::new();
-    seen.insert(root.clone());
-    let work = (
-        Mutex::new(Queue { dirs: VecDeque::from([root.clone()]), seen, active: 0 }),
-        Condvar::new(),
-    );
-    let best = Mutex::new(Best::new(limit));
-    let scanned = AtomicUsize::new(0);
-    let skipped = AtomicUsize::new(0);
-    let workers = if recursive { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 4) } else { 1 };
+    let work = (Mutex::new(Queue { dirs: VecDeque::from([root.to_path_buf()]), seen: HashSet::from([root.to_path_buf()]), active: 0 }), Condvar::new());
+    let best = Mutex::new(Best::new(ask.limit));
+    let (scanned, skipped) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let workers = if ask.recursive { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 6) } else { 1 };
 
     std::thread::scope(|s| {
         for _ in 0..workers {
-            let stop = &stop;
-            let work = &work;
-            let best = &best;
-            let scanned = &scanned;
-            let terms = &terms;
-            let glob = &glob;
-            let roles = &roles;
-            let skipped = &skipped;
-            let token = &token;
-            let filter = &filter;
-            let root = &root;
-            s.spawn(move || loop {
+            s.spawn(|| loop {
                 let dir = {
-                    let (mu, cv) = work;
+                    let (mu, cv) = &work;
                     let mut q = mu.lock().unwrap();
                     loop {
                         if stop.load(Ordering::Relaxed) {
@@ -318,112 +474,78 @@ pub fn search(ctx: &Ctx, req: &Value, stop: Arc<AtomicBool>) {
                         q = cv.wait_timeout(q, Duration::from_millis(50)).unwrap().0;
                     }
                 };
-
                 let mut subdirs = Vec::new();
-                let mut local_scanned = 0usize;
+                let mut fresh = 0usize;
                 let mut last = Instant::now();
                 let dot_hidden = crate::list::dot_hidden(&dir);
-
+                let trail = util::fold(&dir.strip_prefix(root).unwrap_or(&dir).to_string_lossy());
                 if let Ok(rd) = fs::read_dir(&dir) {
                     for item in rd {
                         let Ok(de) = item else { skipped.fetch_add(1, Ordering::Relaxed); continue };
-                        if stop.load(Ordering::Relaxed) {
-                            break;
-                        }
+                        if stop.load(Ordering::Relaxed) { break; }
                         let filename = de.file_name();
                         let name = filename.to_string_lossy();
-                        if !hidden && (name.starts_with('.') || dot_hidden.contains(name.as_ref())) {
-                            continue;
-                        }
-                        local_scanned += 1;
-                        if recursive && de.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                        if !ask.hidden && (name.starts_with('.') || dot_hidden.contains(name.as_ref())) { continue; }
+                        fresh += 1;
+                        if ask.recursive && de.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                             let path = de.path();
-                            if !excluded(&path, root, include_heavy) {
-                                subdirs.push(path);
-                            }
+                            if !excluded(&path, root, ask.heavy) { subdirs.push(path); }
                         }
                         let folded = util::fold(&name);
-                        if let Some(sc) = score_folded(&name, &folded, terms, glob.as_deref()) {
+                        if let Some((score, loose)) = query.score(&name, &folded, &trail) {
                             let path = de.path();
-                            let key = rank_folded(sc, &path, folded);
-                            let worth_reading = {
-                                let b = best.lock().unwrap();
-                                !b.limited || b.rows.len() < limit || b.rows.last_key_value().is_some_and(|(worst, _)| &key < worst)
-                            };
-                            if worth_reading {
-                                if let Some(mut e) = crate::list::entry(ctx, &path, roles, &dot_hidden) {
-                                    if filter.accepts(&e) {
-                                        e["score"] = json!(sc);
-                                        let mut b = best.lock().unwrap();
-                                        b.offer(key, e);
-                                        b.publish(ctx, token, scanned.load(Ordering::Relaxed) + local_scanned);
-                                    }
-                                }
+                            if let Some(e) = crate::list::entry(ctx, &path, &roles, &dot_hidden).filter(|e| ask.filter.accepts(e)) {
+                                let key = ask.rank.key(score, &path, folded, &e);
+                                best.lock().unwrap().offer(key, loose, e);
                             }
                         }
-                        if last.elapsed() >= Duration::from_millis(90) {
-                            scanned.fetch_add(local_scanned, Ordering::Relaxed);
-                            local_scanned = 0;
-                            best.lock().unwrap().publish(ctx, token, scanned.load(Ordering::Relaxed));
+                        if last.elapsed() >= Duration::from_millis(40) {
+                            scanned.fetch_add(std::mem::take(&mut fresh), Ordering::Relaxed);
+                            best.lock().unwrap().publish(ctx, ask.token, scanned.load(Ordering::Relaxed));
                             last = Instant::now();
                         }
                     }
                 } else {
                     skipped.fetch_add(1, Ordering::Relaxed);
                 }
-
-                scanned.fetch_add(local_scanned, Ordering::Relaxed);
-                best.lock().unwrap().publish(ctx, token, scanned.load(Ordering::Relaxed));
-
-                let (mu, cv) = work;
+                scanned.fetch_add(fresh, Ordering::Relaxed);
+                best.lock().unwrap().publish(ctx, ask.token, scanned.load(Ordering::Relaxed));
+                let (mu, cv) = &work;
                 let mut q = mu.lock().unwrap();
                 for sd in subdirs {
-                    if q.seen.insert(sd.clone()) {
-                        q.dirs.push_back(sd);
-                    }
+                    if q.seen.insert(sd.clone()) { q.dirs.push_back(sd); }
                 }
                 q.active -= 1;
                 cv.notify_all();
             });
         }
     });
-
     if !stop.load(Ordering::Relaxed) {
-        best.lock().unwrap().finish(ctx, &token, scanned.load(Ordering::Relaxed), skipped.load(Ordering::Relaxed));
+        best.into_inner().unwrap().finish(ctx, ask.token, scanned.into_inner(), skipped.into_inner());
     }
 }
 
-fn flush(ctx: &Ctx, token: &str, batch: &mut Vec<(u32, Value)>, done: bool, scanned: usize, limited: bool, skipped: usize) {
-    batch.sort_by_key(|(s, _)| *s);
-    let entries: Vec<Value> = batch.drain(..).map(|(_, e)| e).collect();
-    ctx.out.event("search", json!({"token": token, "entries": entries, "done": done, "scanned": scanned, "limited": limited, "skipped": skipped}));
+/// What the person hid in the folders above a path, remembered while a search runs.
+#[derive(Default)]
+struct Hidden(HashMap<PathBuf, HashSet<String>>);
+
+impl Hidden {
+    fn of(&mut self, dir: &Path) -> &HashSet<String> {
+        if self.0.len() >= 256 { self.0.clear(); }
+        self.0.entry(dir.to_path_buf()).or_insert_with(|| crate::list::dot_hidden(dir))
+    }
+    fn covers(&mut self, path: &Path, root: &Path, dots: bool) -> bool {
+        path.ancestors().take_while(|p| *p != root).any(|p| {
+            let name = util::name_of(p);
+            dots && name.starts_with('.') || p.parent().is_some_and(|parent| self.of(parent).contains(&name))
+        })
+    }
 }
 
-fn indexed(ctx: &Ctx, token: &str, query: &str, hidden: bool, include_heavy: bool, limit: usize, filter: &SearchFilter<'_>, stop: Arc<AtomicBool>) {
-    use std::io::{BufRead, Read};
-    use std::os::unix::ffi::OsStringExt;
-    use std::process::{Command, Stdio};
-    let Ok(mut child) = Command::new("plocate").args(["-0", "--", "/"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() else {
-        ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "error": "noindex"}));
-        return;
-    };
-    let stdout = child.stdout.take().unwrap();
-    let mut stderr = child.stderr.take().unwrap();
-    let folded = util::fold(query);
-    let glob: Option<Vec<char>> = (folded.contains('*') || folded.contains('?')).then(|| folded.chars().collect());
-    let terms: Vec<String> = folded.split_whitespace().map(str::to_string).collect();
-    let roles = crate::places::roles();
-    let base = std::path::Path::new("/");
-    let mut best = Best::new(limit);
-    let mut scanned = 0;
+/// A child whose output is read to the end, unless the search is stopped or has enough: then it is killed.
+fn watched<T>(child: &mut std::process::Child, stop: &AtomicBool, read: impl FnOnce(&AtomicBool) -> T) -> (T, Option<i32>) {
     let finished = AtomicBool::new(false);
-    let mut hidden_cache = HashMap::new();
-    let (status, error) = std::thread::scope(|scope| {
-        let errors = scope.spawn(move || {
-            let mut err = String::new();
-            let _ = stderr.read_to_string(&mut err);
-            err
-        });
+    std::thread::scope(|scope| {
         let monitor = scope.spawn(|| loop {
             if stop.load(Ordering::Relaxed) || finished.load(Ordering::Relaxed) {
                 let _ = child.kill();
@@ -435,119 +557,171 @@ fn indexed(ctx: &Ctx, token: &str, query: &str, hidden: bool, include_heavy: boo
                 Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             }
         });
+        let out = read(&finished);
+        (out, monitor.join().unwrap().and_then(|s| s.code()))
+    })
+}
+
+/// The names plocate keeps of the whole computer. False when there is no index to read.
+fn indexed(ctx: &Ctx, ask: &Asked, query: &Query, stop: &AtomicBool) -> bool {
+    use std::io::BufRead;
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new("plocate").args(["-0", "--", "/"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return false };
+    let stdout = child.stdout.take().unwrap();
+    let roles = crate::places::roles();
+    let base = Path::new("/");
+    let mut best = Best::new(ask.limit);
+    let mut hides = Hidden::default();
+    let (scanned, _) = watched(&mut child, stop, |_| {
+        let mut scanned = 0;
         for raw in std::io::BufReader::new(stdout).split(0).map_while(Result::ok) {
             if stop.load(Ordering::Relaxed) { break; }
             let path = PathBuf::from(std::ffi::OsString::from_vec(raw));
             scanned += 1;
             let name = util::name_of(&path);
             let folded = util::fold(&name);
-            if let Some(sc) = score_folded(&name, &folded, &terms, glob.as_deref()) {
-                let key = rank_folded(sc, &path, folded);
-                if (!best.limited || best.rows.len() < limit || best.rows.last_key_value().is_some_and(|(worst, _)| &key < worst)) && !excluded(&path, base, include_heavy) && (hidden || !path.ancestors().take_while(|p| *p != base).any(|p| {
-                    util::name_of(p).starts_with('.') || p.parent().is_some_and(|parent| {
-                        if hidden_cache.len() >= 256 { hidden_cache.clear(); }
-                        hidden_cache.entry(parent.to_path_buf()).or_insert_with(|| crate::list::dot_hidden(parent)).contains(&util::name_of(p))
-                    })
-                })) {
-                    let parent = path.parent().unwrap_or(base);
-                    if hidden_cache.len() >= 256 { hidden_cache.clear(); }
-                    let dh = hidden_cache.entry(parent.to_path_buf()).or_insert_with(|| crate::list::dot_hidden(parent));
-                    if let Some(mut e) = crate::list::entry(ctx, &path, &roles, dh) {
-                        if filter.accepts(&e) {
-                            e["score"] = json!(sc);
-                            best.offer(key, e);
-                        }
+            let trail = if query.want.len() > 1 { path.parent().map(|p| util::fold(&p.to_string_lossy())).unwrap_or_default() } else { String::new() };
+            if let Some((score, loose)) = query.score(&name, &folded, &trail) {
+                if !excluded(&path, base, ask.heavy) && (ask.hidden || !hides.covers(&path, base, true)) {
+                    let e = crate::list::entry(ctx, &path, &roles, hides.of(path.parent().unwrap_or(base)));
+                    if let Some(e) = e.filter(|e| ask.filter.accepts(e)) {
+                        let key = ask.rank.key(score, &path, folded, &e);
+                        best.offer(key, loose, e);
                     }
                 }
             }
-            best.publish(ctx, token, scanned);
+            if scanned % 256 == 0 { best.publish(ctx, ask.token, scanned); }
         }
-        if stop.load(Ordering::Relaxed) { finished.store(true, Ordering::Relaxed); }
-        (monitor.join().unwrap(), errors.join().unwrap())
+        scanned
     });
-    if stop.load(Ordering::Relaxed) { return; }
-    if !error.is_empty() || !matches!(status.and_then(|s| s.code()), Some(0 | 1)) {
-        ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "error": "noindex"}));
-    } else {
-        best.finish(ctx, token, scanned, 0);
-    }
+    if scanned == 0 && !stop.load(Ordering::Relaxed) { return false; }
+    if !stop.load(Ordering::Relaxed) { best.finish(ctx, ask.token, scanned, 0); }
+    true
 }
 
-fn content(ctx: &Ctx, token: &str, root: &PathBuf, query: &str, hidden: bool, recursive: bool, include_heavy: bool, limit: usize, filter: &SearchFilter<'_>, stop: Arc<AtomicBool>) {
+// ---- inside files
+
+const PAPERS: &str = "*.{pdf,docx,xlsx,pptx,odt,ods,odp,epub}";
+
+/// The words of a file that is not plain text: a PDF through poppler, an office document or a book through its XML.
+pub fn text_of(path: &Path) -> String {
+    use std::process::{Command, Stdio};
+    let run = |program: &str, args: &[&std::ffi::OsStr]| Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let inside = match ext.as_str() {
+        "pdf" => return run("pdftotext", &["-q".as_ref(), "-nopgbrk".as_ref(), path.as_os_str(), "-".as_ref()]),
+        "docx" => "word/document.xml",
+        "xlsx" => "xl/sharedStrings.xml",
+        "pptx" => "ppt/slides/slide*.xml",
+        "odt" | "ods" | "odp" => "content.xml",
+        "epub" => "*.*html",
+        _ => return fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default(),
+    };
+    unmarked(&run("bsdtar", &["-xOf".as_ref(), path.as_os_str(), inside.as_ref()]))
+}
+
+/// Text without its XML: a paragraph, a cell or a line break ends a line.
+fn unmarked(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len() / 4);
+    let mut rest = xml;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        let end = rest[at..].find('>').map_or(rest.len(), |e| at + e + 1);
+        let tag = rest[at + 1..end].trim_end_matches('>');
+        if matches!(tag.split([' ', '/']).find(|t| !t.is_empty()).unwrap_or(""), "w:p" | "a:p" | "text:p" | "text:h" | "si" | "p" | "br" | "w:br" | "li" | "h1" | "h2" | "h3") && (tag.starts_with('/') || tag.ends_with('/')) {
+            out.push('\n');
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+/// A word as a pattern that takes its letters with or without their marks.
+fn pattern(word: &str) -> String {
+    word.chars().map(|c| match c {
+        'a' => "[aàáâãäå]".into(),
+        'e' => "[eèéêë]".into(),
+        'i' => "[iìíîï]".into(),
+        'o' => "[oòóôõö]".into(),
+        'u' => "[uùúûü]".into(),
+        'n' => "[nñ]".into(),
+        'c' => "[cç]".into(),
+        c if c.is_ascii_punctuation() => format!("\\{c}"),
+        c => c.to_string(),
+    }).collect()
+}
+
+/// The first line that holds the most of the words, when the text holds them all: its number and itself.
+fn line_with(text: &str, words: &[String]) -> Option<(usize, String)> {
+    let mut left: HashSet<&String> = words.iter().collect();
+    let mut found: Option<(usize, usize, &str)> = None;
+    for (i, line) in text.lines().enumerate() {
+        let folded = util::fold(line);
+        let here = words.iter().filter(|w| folded.contains(w.as_str())).inspect(|w| { left.remove(w); }).count();
+        if here > found.map_or(0, |f| f.0) { found = Some((here, i + 1, line)); }
+    }
+    found.filter(|_| left.is_empty()).map(|(_, n, line)| (n, line.to_string()))
+}
+
+fn contents(ctx: &Ctx, ask: &Asked, query: &Query, root: &Path, stop: Arc<AtomicBool>) {
     use std::io::BufRead;
     use std::process::{Command, Stdio};
+    // A question mark or a star is a letter like any other in a text.
+    let words = if query.glob.is_some() { vec![query.whole.clone()] } else { query.want.clone() };
+    let Some(longest) = words.iter().max_by_key(|w| w.chars().count()) else { return failed(ctx, ask.token, "norg") };
     let mut cmd = Command::new("rg");
-    cmd.args(["--no-config", "--no-ignore", "--json", "--max-count", "1", "--ignore-case", "--fixed-strings", "--max-filesize", "50M", "--max-columns", "300", "--threads", "4"]);
-    if hidden { cmd.arg("--hidden"); }
-    if !recursive { cmd.args(["--max-depth", "1"]); }
-    if recursive && !include_heavy {
+    cmd.args(["--no-config", "--no-ignore", "--json", "--max-count", "1", "--ignore-case", "--max-filesize", "50M", "--max-columns", "300", "--threads", "4"]);
+    if let Ok(own) = std::env::current_exe() {
+        cmd.env("INIR_FILES_TEXT", "1").arg("--pre").arg(own).args(["--pre-glob", PAPERS]);
+    }
+    if ask.hidden { cmd.arg("--hidden"); }
+    if !ask.recursive { cmd.args(["--max-depth", "1"]); }
+    if ask.recursive && !ask.heavy {
         for name in HEAVY { cmd.arg("--glob").arg(format!("!**/{name}/**")); }
     }
-    if root == std::path::Path::new("/") {
+    if root == Path::new("/") {
         for path in SKIP { cmd.arg("--glob").arg(format!("!{path}/**")); }
     }
-    cmd.arg("--").arg(query).arg(root).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let Ok(mut child) = cmd.spawn() else {
-        ctx.out.event("search", json!({"token": token, "entries": [], "done": true, "error": "norg"}));
-        return;
-    };
-    let roles = crate::places::roles();
-    let mut batch = Vec::new();
-    let mut found = 0;
-    let mut last = Instant::now() - Duration::from_millis(90);
-    let mut hidden_cache = HashMap::new();
+    cmd.arg("--").arg(pattern(longest)).arg(root).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let Ok(mut child) = cmd.spawn() else { return failed(ctx, ask.token, "norg") };
     let stdout = child.stdout.take().unwrap();
-    let finished = AtomicBool::new(false);
-    let status = std::thread::scope(|scope| {
-        let monitor = scope.spawn(|| loop {
-            if stop.load(Ordering::Relaxed) || finished.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                break child.wait().ok();
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => break Some(status),
-                Err(_) => { let _ = child.kill(); break child.wait().ok(); }
-                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-            }
-        });
+    let roles = crate::places::roles();
+    let mut best = Best::new(ask.limit);
+    let mut hides = Hidden::default();
+    let ((), code) = watched(&mut child, &stop, |finished| {
         for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
-            if stop.load(Ordering::Relaxed) || found >= limit {
+            if stop.load(Ordering::Relaxed) || best.rows.len() >= ask.limit {
+                best.limited = true;
                 finished.store(true, Ordering::Relaxed);
                 break;
             }
             let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
             if v["type"] != "match" { continue; }
             let d = &v["data"];
-            let Some(p) = d["path"]["text"].as_str() else { continue };
-            let path = PathBuf::from(p);
-            if recursive && excluded(&path, root, include_heavy) { continue; }
-            if !hidden && path.ancestors().take_while(|p| *p != root).any(|p| {
-                p.parent().is_some_and(|parent| {
-                    if hidden_cache.len() >= 256 { hidden_cache.clear(); }
-                    hidden_cache.entry(parent.to_path_buf()).or_insert_with(|| crate::list::dot_hidden(parent)).contains(&util::name_of(p))
-                })
-            }) { continue; }
-            if hidden_cache.len() >= 256 { hidden_cache.clear(); }
-            let parent = path.parent().unwrap_or(root);
-            let dot_hidden = hidden_cache.entry(parent.to_path_buf()).or_insert_with(|| crate::list::dot_hidden(parent));
-            if let Some(mut e) = crate::list::entry(ctx, &path, &roles, dot_hidden) {
-                if !filter.accepts(&e) { continue; }
-                e["snippet"] = json!(d["lines"]["text"].as_str().unwrap_or("").trim());
-                e["line"] = d["line_number"].clone();
-                batch.push((0, e));
-                found += 1;
+            let Some(path) = d["path"]["text"].as_str().map(PathBuf::from) else { continue };
+            if ask.recursive && excluded(&path, root, ask.heavy) || !ask.hidden && hides.covers(&path, root, false) { continue; }
+            let Some(mut e) = crate::list::entry(ctx, &path, &roles, hides.of(path.parent().unwrap_or(root))).filter(|e| ask.filter.accepts(e)) else { continue };
+            let paper = !matches!(e["kind"].as_str(), Some("text" | "code" | "executable" | "file"));
+            let mut at = (d["line_number"].as_u64().unwrap_or(0) as usize, d["lines"]["text"].as_str().unwrap_or("").to_string());
+            if words.len() > 1 || !query.not.is_empty() {
+                let text = text_of(&path);
+                if !query.not.is_empty() && query.not.iter().any(|w| util::fold(&text).contains(w.as_str())) { continue; }
+                let Some(found) = line_with(&text, &words) else { continue };
+                at = found;
             }
-            if batch.len() >= 128 || last.elapsed() >= Duration::from_millis(90) {
-                flush(ctx, token, &mut batch, false, 0, false, 0);
-                last = Instant::now();
-            }
-            if found >= limit { finished.store(true, Ordering::Relaxed); break; }
+            e["snippet"] = json!(at.1.trim().chars().take(300).collect::<String>());
+            e["line"] = json!(if paper { 0 } else { at.0 });
+            let folded = util::fold(&util::name_of(&path));
+            let key = ask.rank.key(0, &path, folded, &e);
+            best.offer(key, false, e);
+            best.publish(ctx, ask.token, 0);
         }
-        monitor.join().unwrap()
     });
     if !stop.load(Ordering::Relaxed) {
-        let partial = found < limit && !matches!(status.and_then(|s| s.code()), Some(0 | 1));
-        flush(ctx, token, &mut batch, true, 0, found >= limit, usize::from(partial));
+        let partial = !best.limited && !matches!(code, Some(0 | 1));
+        best.finish(ctx, ask.token, 0, usize::from(partial));
     }
 }
 
@@ -555,56 +729,75 @@ fn content(ctx: &Ctx, token: &str, root: &PathBuf, query: &str, hidden: bool, re
 mod tests {
     use super::*;
 
+    fn score(name: &str, query: &str) -> Option<(u32, bool)> { Query::new(query).score(name, &util::fold(name), "") }
+    fn at(name: &str, query: &str) -> u32 { score(name, query).unwrap().0 }
+    fn loose(name: &str, query: &str) -> bool { score(name, query).is_some_and(|s| s.1) }
+
     #[test]
-    fn scoring_prefers_exact_then_substring_then_fuzzy() {
-        let exact = score("HomePane.qml", &["homepane.qml".into()], None).unwrap();
-        let prefix = score("HomePane.qml", &["home".into()], None).unwrap();
-        let inner = score("HomePane.qml", &["pane".into()], None).unwrap();
-        let fuzzy = score("HomePane.qml", &["hpq".into()], None).unwrap();
-        assert_eq!(exact, 0);
-        assert!(prefix < inner);
-        assert!(inner < fuzzy);
-        assert!(score("notes.md", &["hpq".into()], None).is_none());
+    fn whole_names_then_starts_then_words_then_insides() {
+        assert_eq!(at("Informe.pdf", "informe"), 1);
+        assert!(at("Informe.pdf", "informe") < at("Informe final.pdf", "informe"));
+        assert!(at("Informe final.pdf", "informe") < at("Mi informe.pdf", "informe"));
+        assert!(at("Mi informe.pdf", "informe") < at("reinformes.pdf", "informe"));
+        assert!(at("xCancion.txt", "cancion") < at("xcancion.txt", "cancion"));
+        assert_eq!(at("Árbol.txt", "arbol"), 1);
+        assert_eq!(at("Cancio\u{301}n.txt", "cancion"), 1);
     }
 
     #[test]
-    fn search_filters_apply_kind_and_modified_time() {
+    fn initials_and_slips_answer_loosely_and_loose_letters_do_not() {
+        assert!(loose("HomePane.qml", "hpq"));
+        assert!(loose("Viaje Bariloche 2025", "bariloceh"));
+        assert!(loose("factura-agosto.pdf", "fctura"));
+        assert!(score("Facultad", "fact").is_none());
+        assert!(score("notes.md", "hpq").is_none());
+        assert!(score("report.txt", "rp").is_none());
+    }
+
+    #[test]
+    fn words_can_be_in_the_folders_and_be_left_out() {
+        let q = Query::new("fotos 2024 playa");
+        assert!(q.score("playa.jpg", "playa.jpg", "fotos/2024").is_some());
+        assert!(q.score("playa.jpg", "playa.jpg", "fotos/2023").is_none());
+        assert!(q.score("nota.txt", "nota.txt", "fotos/2024/playa").is_none());
+        assert!(score("report final.txt", "report -final").is_none());
+        assert!(score("report.txt", "report -final").is_some());
+        assert!(score("a final report.txt", "\"final report\"").is_some());
+        assert!(score("report final.txt", "\"final report\"").is_none());
+        assert!(score("a-old.txt", "-old").is_some());
+    }
+
+    #[test]
+    fn filters_apply_kind_time_and_size() {
+        let f = |kind, modified_after, min_size, max_size| SearchFilter { kind, modified_after, min_size, max_size };
         let e = json!({"dir": false, "kind": "pdf", "mtime": 1700000000000.0});
-        assert!(SearchFilter { kind: "document", modified_after: 0.0, min_size: 0, max_size: 0 }.accepts(&e));
-        assert!(!SearchFilter { kind: "image", modified_after: 0.0, min_size: 0, max_size: 0 }.accepts(&e));
-        assert!(!SearchFilter { kind: "", modified_after: 1800000000000.0, min_size: 0, max_size: 0 }.accepts(&e));
+        assert!(f("document", 0.0, 0, 0).accepts(&e));
+        assert!(!f("image", 0.0, 0, 0).accepts(&e));
+        assert!(!f("", 1800000000000.0, 0, 0).accepts(&e));
+        assert!(f("", 0.0, 100, 200).accepts(&json!({"dir":false,"size":100})));
+        assert!(!f("", 0.0, 100, 200).accepts(&json!({"dir":false,"size":200})));
+        assert!(!f("", 0.0, 100, 200).accepts(&json!({"dir":true,"size":150})));
     }
 
     #[test]
-    fn basename_and_accents_rank_before_partial_matches() {
-        let terms = vec!["informe".to_string()];
-        assert_eq!(score("Informe.pdf", &terms, None), Some(1));
-        assert!(score("Informe final.pdf", &terms, None) > Some(1));
-        assert_eq!(score("Árbol.txt", &["arbol".into()], None), Some(1));
-        assert_eq!(score("Cancio\u{301}n.txt", &["cancion".into()], None), Some(1));
-        assert!(score("xCancion.txt", &["cancion".into()], None) < score("xcancion.txt", &["cancion".into()], None));
-        assert!(score("report.txt", &["rp".into()], None).is_none());
-        assert!(score("report-old.txt", &["report.txt".into()], None).is_none());
-    }
-
-    #[test]
-    fn best_keeps_exact_match_found_after_limit() {
-        use std::path::Path;
+    fn the_best_stay_when_the_limit_is_met() {
+        let rank = Ranking { by: "relevance", desc: false, everything: false, root: Path::new("/r"), now: 0.0, visited: HashSet::new() };
         let mut b = Best::new(1);
-        b.offer(rank(5, Path::new("/root/a-report.txt")), json!({"path":"/root/a-report.txt"}));
-        b.offer(rank(0, Path::new("/root/report.txt")), json!({"path":"/root/report.txt"}));
+        for (score, name) in [(5, "a-report.txt"), (0, "report.txt"), (3, "report2.txt")] {
+            let path = Path::new("/r").join(name);
+            b.offer(rank.key(score, &path, name.into(), &json!({})), false, json!({"name": name}));
+        }
         assert_eq!(b.rows.len(), 1);
-        assert_eq!(b.rows.first_key_value().unwrap().1["path"], "/root/report.txt");
+        assert_eq!(b.rows.first_key_value().unwrap().1["name"], "report.txt");
         assert!(b.limited);
     }
 
     #[test]
-    fn exact_limit_is_not_truncated() {
-        let mut b = Best::new(1);
-        b.offer(rank(0, std::path::Path::new("/root/file")), json!({}));
-        assert!(!b.limited);
-        b.offer(rank(3, std::path::Path::new("/root/file2")), json!({}));
-        assert!(b.limited);
+    fn a_document_reads_as_its_paragraphs() {
+        assert_eq!(unmarked("<w:p><w:r><w:t>Hola</w:t></w:r><w:t> a &amp; b</w:t></w:p><w:p>dos</w:p>"), "Hola a & b\ndos\n");
+        assert_eq!(line_with("uno\nfactura de agosto\ntotal", &["agosto".into(), "factura".into()]).unwrap().0, 2);
+        assert!(line_with("factura", &["agosto".into(), "factura".into()]).is_none());
+        assert_eq!(pattern("a.b"), "[aàáâãäå]\\.b");
     }
 
     #[test]
@@ -628,7 +821,6 @@ mod tests {
 
     #[test]
     fn heavy_trees_are_excluded_only_below_scope() {
-        use std::path::Path;
         let root = Path::new("/home/user");
         assert!(excluded(Path::new("/home/user/project/node_modules"), root, false));
         assert!(excluded(Path::new("/home/user/.cache/file"), root, false));
@@ -640,21 +832,11 @@ mod tests {
     }
 
     #[test]
-    fn size_filter_excludes_folders_and_uses_half_open_ranges() {
-        let f = SearchFilter { kind: "", modified_after: 0.0, min_size: 100, max_size: 200 };
-        assert!(f.accepts(&json!({"dir":false,"size":100})));
-        assert!(!f.accepts(&json!({"dir":false,"size":200})));
-        assert!(!f.accepts(&json!({"dir":true,"size":150})));
-    }
-
-    #[test]
     fn glob_matches_wildcards() {
-        let stem: Vec<char> = "img_20??".chars().collect();
-        assert!(score("IMG_2026.jpg", &[], Some(&stem)).is_some());
-        assert!(score("IMG_20260.jpg", &[], Some(&stem)).is_none());
-        let g: Vec<char> = "*.qml".chars().collect();
-        assert!(score("HomePane.qml", &[], Some(&g)).is_some());
-        assert!(score("notes.md", &[], Some(&g)).is_none());
+        assert!(score("IMG_2026.jpg", "img_20??").is_some());
+        assert!(score("IMG_20260.jpg", "img_20??").is_none());
+        assert!(score("HomePane.qml", "*.qml").is_some());
+        assert!(score("notes.md", "*.qml").is_none());
         assert!(!glob_match(&"*a*a*a*a*b".chars().collect::<Vec<_>>(), &"aaaaaaaaaaaaaaaa".chars().collect::<Vec<_>>()));
         assert!(glob_match(&"a?*z".chars().collect::<Vec<_>>(), &"abcz".chars().collect::<Vec<_>>()));
         assert!(glob_match(&"**".chars().collect::<Vec<_>>(), &[]));
