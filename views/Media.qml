@@ -9,6 +9,32 @@ Item {
     id: root
     property var entry: null
     property bool large: false
+    // The songs a song is among, to go on with once it ends.
+    property var queue: []
+    // The player at work, if this kind has one, and whether a film shown to its end is waited for.
+    readonly property var player: face.item?.player ?? null
+    signal ended()
+    // How much closer a picture is looked at, and where; 1 fits it whole.
+    property real zoom: 1
+    property real panX: 0
+    property real panY: 0
+    readonly property bool zoomable: root.large && (root.kind === "image" || root.kind === "pdf")
+    function zoomTo(value: real, x: real, y: real): void {
+        if (!root.zoomable) return
+        const to = Math.max(1, Math.min(16, value))
+        const cx = x - root.width / 2, cy = y - root.height / 2, k = to / root.zoom
+        root.panX = cx - (cx - root.panX) * k
+        root.panY = cy - (cy - root.panY) * k
+        root.zoom = to
+        root.hold()
+    }
+    // The picture never leaves the look past its own edge.
+    function hold(): void {
+        const it = face.item
+        const w = ((it?.shownW ?? root.width) * root.zoom - root.width) / 2, h = ((it?.shownH ?? root.height) * root.zoom - root.height) / 2
+        root.panX = w > 0 ? Math.max(-w, Math.min(w, root.panX)) : 0
+        root.panY = h > 0 ? Math.max(-h, Math.min(h, root.panY)) : 0
+    }
     property bool admin: false
     // What the core knows of the file beyond its listing: size of a picture, streams of a film, pages, an archive's list.
     property var info: ({})
@@ -44,7 +70,7 @@ Item {
     }
 
     readonly property string key: root.path + "|" + (root.entry?.mtime ?? 0)
-    function reset(): void { root.info = ({}); root.text = null; root.held = null; root.heldError = ""; root.playing = root.large && (root.kind === "video" || root.kind === "audio"); root.page = 0; root.source = false }
+    function reset(): void { root.info = ({}); root.text = null; root.held = null; root.heldError = ""; root.playing = root.large && (root.kind === "video" || root.kind === "audio"); root.page = 0; root.source = false; root.zoom = 1; root.panX = 0; root.panY = 0 }
     onPathChanged: root.reset()
     Component.onCompleted: { root.reset(); fetch.restart() }
     onKeyChanged: fetch.restart()
@@ -85,7 +111,11 @@ Item {
 
     Loader {
         id: face
-        anchors.fill: parent
+        width: parent.width
+        height: parent.height
+        x: root.panX
+        y: root.panY
+        scale: root.zoom
         sourceComponent: {
             if (!root.entry) return null
             switch (root.kind) {
@@ -104,6 +134,28 @@ Item {
     }
 
     Component { id: icon; Icon {} }
+    MouseArea {
+        anchors.fill: parent
+        visible: root.zoomable
+        acceptedButtons: root.zoom > 1 ? Qt.LeftButton : Qt.NoButton
+        cursorShape: root.zoom > 1 ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
+        property point from
+        property point pan
+        onPressed: mouse => { from = Qt.point(mouse.x, mouse.y); pan = Qt.point(root.panX, root.panY) }
+        onPositionChanged: mouse => { if (!pressed) return; root.panX = pan.x + mouse.x - from.x; root.panY = pan.y + mouse.y - from.y; root.hold() }
+        onWheel: wheel => { const d = wheel.angleDelta.y; if (d !== 0) root.zoomTo(root.zoom * Math.pow(1.0018, d), wheel.x, wheel.y) }
+    }
+    PinchHandler {
+        enabled: root.zoomable
+        target: null
+        property real from: 1
+        onActiveChanged: if (active) from = root.zoom
+        onActiveScaleChanged: if (active) root.zoomTo(from * activeScale, centroid.position.x, centroid.position.y)
+    }
+    TapHandler {
+        enabled: root.zoomable
+        onDoubleTapped: point => root.zoomTo(root.zoom > 1 ? 1 : 3, point.position.x, point.position.y)
+    }
 
     // A folder looked into without going in: its things as the grid lays them out, pictures as pictures.
     Component {
@@ -166,13 +218,18 @@ Item {
             // The page the core drew, at the size this face takes on screen.
             property string drawn: ""
             readonly property int side: Math.round(Math.max(64, width, height) * root.dpr)
+            // Looked at closer, it is decoded closer: a step at a time, so a turn of the wheel does not read it again.
+            readonly property int detail: root.zoom <= 1.05 ? 1 : root.zoom <= 2.2 ? 2 : root.zoom <= 4.5 ? 4 : 8
+            readonly property real shownW: img.width
+            readonly property real shownH: img.height
             readonly property int count: root.qtReads ? img.frameCount : root.pages
             function draw(): void {
                 if (root.qtReads || root.path.length === 0) return
                 const p = root.path, page = root.page
-                Core.call("render", { path: p, page: page, side: pic.side }, r => { if (r.ok && p === root.path && page === root.page) pic.drawn = r.file })
+                Core.call("render", { path: p, page: page, side: Math.min(6000, pic.side * pic.detail) }, r => { if (r.ok && p === root.path && page === root.page) pic.drawn = r.file })
             }
             onSideChanged: redraw.restart()
+            onDetailChanged: redraw.restart()
             Connections {
                 target: root
                 function onPageChanged() { redraw.restart() }
@@ -195,18 +252,20 @@ Item {
                 fillMode: root.mime === "image/svg+xml" ? Image.PreserveAspectFit : Image.Stretch
                 asynchronous: true
                 cache: false
+                // The last picture stays until the next one is in: no blink between two photos.
+                retainWhileLoading: root.large
                 smooth: true
                 mipmap: true
                 autoTransform: true
                 currentFrame: root.qtReads ? root.page : 0
-                sourceSize.width: Math.round(Math.max(64, pic.width) * root.dpr)
-                sourceSize.height: Math.round(Math.max(64, pic.height) * root.dpr)
-                opacity: status === Image.Ready ? 1 : 0
+                sourceSize.width: Math.round(Math.max(64, pic.width) * root.dpr * pic.detail)
+                sourceSize.height: Math.round(Math.max(64, pic.height) * root.dpr * pic.detail)
+                opacity: status === Image.Ready || root.large && status === Image.Loading ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.fast } }
             }
             // Pages of a PDF.
             Rectangle {
-                visible: pic.count > 1
+                visible: pic.count > 1 && root.zoom === 1
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: Theme.dp(8)
@@ -252,12 +311,22 @@ Item {
             FileIcon {
                 id: poster
                 anchors.fill: parent
-                visible: !root.playing && poster.showThumb
-                size: Math.max(width, height)
+                visible: !root.playing
+                opacity: poster.showThumb ? 1 : 0
+                size: height
+                across: width
+                crop: root.ratio > 0
                 entry: root.entry
                 badge: false
             }
-            Icon { anchors.fill: parent; visible: !root.playing && !poster.showThumb }
+            readonly property var player: reel.item
+            FileIcon {
+                anchors.centerIn: parent
+                visible: !root.playing && poster.thumbSettled && !poster.showThumb
+                size: Math.min(parent.width, parent.height, Theme.dp(root.large ? 360 : 150))
+                allowThumb: false
+                entry: root.entry
+            }
             Rectangle {
                 visible: !root.playing
                 anchors.centerIn: parent
@@ -269,10 +338,11 @@ Item {
                 MouseArea { id: playMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.playing = true }
             }
             Loader {
+                id: reel
                 anchors.fill: parent
                 active: root.playing
                 source: "Player.qml"
-                onLoaded: { item.video = true; item.autoplay = true; item.source = root.path }
+                onLoaded: { item.video = true; item.autoplay = true; item.source = Qt.binding(() => root.path); item.ended.connect(root.ended) }
             }
         }
     }
@@ -287,13 +357,22 @@ Item {
                 size: Math.min(parent.width, parent.height - Theme.dp(56))
                 entry: root.entry
             }
+            readonly property var player: bar.item
             Loader {
-                anchors.left: parent.left
-                anchors.right: parent.right
+                id: bar
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width, Theme.dp(620))
                 anchors.bottom: parent.bottom
                 height: Theme.dp(40)
                 source: "Player.qml"
-                onLoaded: { item.video = false; item.autoplay = root.playing; item.source = root.path }
+                onLoaded: {
+                    item.video = false
+                    item.autoplay = root.large
+                    item.entry = Qt.binding(() => root.entry)
+                    item.queue = Qt.binding(() => root.queue)
+                    item.length = Qt.binding(() => root.info.media?.duration ?? 0)
+                    item.source = Qt.binding(() => root.path)
+                }
             }
         }
     }

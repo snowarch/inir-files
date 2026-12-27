@@ -265,6 +265,62 @@ Singleton {
     function takeBookmarks(r: var): void { if (r?.ok && r.bookmarks) root.places = Object.assign({}, root.places, { bookmarks: r.bookmarks }) }
     function refreshPlaces(): void { root.call("places", {}, r => { if (r.ok) root.places = r }) }
 
+    // ---- what a list's own columns say of a file, asked for by the rows on screen and kept while the app runs
+    property var facts: ({})
+    property var factAsk: ({})
+    property int factRev: 0
+    function fact(e: var): var {
+        const key = e.path + "|" + e.mtime
+        const known = root.facts[key]
+        if (known !== undefined) return known
+        if (["audio", "video", "image"].includes(e.kind)) { root.factAsk[key] = e.path; factSoon.start() }
+        return null
+    }
+    Timer {
+        id: factSoon
+        interval: 30
+        onTriggered: {
+            const keys = Object.keys(root.factAsk)
+            root.factAsk = ({})
+            for (const k of keys) root.facts[k] = null
+            for (let i = 0; i < keys.length; i += 40) {
+                const part = keys.slice(i, i + 40)
+                root.call("facts", { paths: part.map(k => k.slice(0, k.lastIndexOf("|"))) }, r => {
+                    for (let n = 0; n < part.length; n++) { if (r.ok) root.facts[part[n]] = r.facts[n]; else delete root.facts[part[n]] }
+                    root.factRev++
+                })
+            }
+        }
+    }
+    // How much a folder holds, the same way; a change in it, or a job done, measures it again.
+    property var folderSizes: ({})
+    property var folderAsk: ({})
+    function folderSize(path: string): real {
+        const known = root.folderSizes[path]
+        if (known !== undefined) return known
+        root.folderAsk[path] = true
+        folderSoon.start()
+        return -1
+    }
+    function forgetSizes(paths: var): void {
+        for (const p in root.folderSizes) if (!paths || paths.some(c => c === p || c.startsWith(p + "/"))) delete root.folderSizes[p]
+        root.factRev++
+    }
+    property int folderSerial: 0
+    Timer {
+        id: folderSoon
+        interval: 60
+        onTriggered: {
+            const paths = Object.keys(root.folderAsk)
+            root.folderAsk = ({})
+            for (const p of paths) root.folderSizes[p] = -1
+            root.call("folder_sizes", { token: "sizes-" + (++root.folderSerial), paths: paths })
+        }
+    }
+
+    // How wide each picture is for its height, by path and time: kept while the app runs.
+    property var shapes: ({})
+
     // ---- thumbnails: asked for by what is on screen, answered to the item that asked
     property var thumbs: ({})
     property var thumbOrder: []
@@ -303,7 +359,9 @@ Singleton {
         const m = /^([\s\S]*)\|([^|]*)\|([^|]*)$/.exec(key)
         if (!m) return
         if (!root.thumbAsk[m[2]]) root.thumbAsk[m[2]] = []
-        root.thumbAsk[m[2]].push({ path: m[1], mtime: Number(m[3]) })
+        root.thumbAsk[m[2]].push({ path: m[1] })
+        // The last version asked for is the one the answer is for.
+        root.thumbMtimes[m[1] + "|" + m[2]] = Number(m[3])
         // Started, not restarted: a scroll that keeps making cells still sends its asks every few frames.
         if (!thumbFlush.running) thumbFlush.start()
     }
@@ -338,7 +396,6 @@ Singleton {
                 const paths = []
                 for (let i = asks.length - 1; i >= 0; i--) {
                     const p = asks[i].path
-                    root.thumbMtimes[p + "|" + size] = asks[i].mtime
                     // The core works newest first: the top of the screen is asked for last.
                     paths.push(p)
                 }
@@ -407,19 +464,21 @@ Singleton {
         case "counts": root.counts(m.path, m.counts); break
         case "changed":
             root.dropListCache(m.paths)
+            root.forgetSizes(m.paths)
             root.changed(m.paths)
             break
         case "job": {
             const j = Object.assign({}, root.jobs)
             j[m.job] = m
             root.jobs = j
-            if (m.state === "done" || m.state === "failed" || m.state === "cancelled") root.dropListCache(null)
+            if (m.state === "done" || m.state === "failed" || m.state === "cancelled") { root.dropListCache(null); root.forgetSizes(null) }
             root.jobEvent(m)
             break
         }
         case "conflict": root.conflict(m); break
         case "search": root.searchBatch(m); break
         case "dirsize": root.sizeEvent(m); break
+        case "foldersize": root.folderSizes[m.path] = m.size; root.factRev++; break
         case "space_map": root.spaceMapEvent(m); break
         case "checksum": root.checksumEvent(m); break
         case "places": root.places = m; break

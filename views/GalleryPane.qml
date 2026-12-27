@@ -1,96 +1,90 @@
 import QtQuick
-import QtQuick.Controls.Basic as QQC
 import qs.services
 import qs.kit
 
-// The entries as a wall of pictures with no names: each a square, cropped to fill, a thin gap apart. The zoom sets the
-// least side of a square; the squares share the width evenly, so a row never ends in a ragged gap.
+// The entries as a wall of pictures with no names. Whole, each keeps its own shape and the rows stretch to both edges;
+// as squares, each is cut to fill one. The zoom sets the height of a row.
 Item {
     id: root
     required property var pane
-    readonly property alias view: grid
+    readonly property var folder: root.pane.folder
+    readonly property alias view: wall
     readonly property var sizes: [64, 88, 112, 144, 184, 240, 320]
     readonly property int zoom: Math.max(1, Math.min(root.sizes.length, root.pane.zoom))
     readonly property real least: Theme.dp(root.sizes[root.zoom - 1])
-    readonly property real gap: Theme.dp(4)
-    readonly property int columns: Math.max(1, Math.floor(grid.width / root.least))
+    readonly property bool whole: Prefs.get("wholePictures") === true
 
-    function reveal(i: int): void { if (i >= 0) grid.positionViewAtIndex(i, GridView.Contain) }
-    // The next index for a key, or -1 when the key does not move in a grid.
-    function step(from: int, key: int): int {
-        const per = Math.max(1, Math.floor(grid.height / grid.cellHeight))
-        switch (key) {
-        case Qt.Key_Left: return from - 1
-        case Qt.Key_Right: return from + 1
-        case Qt.Key_Up: return from < 0 ? 0 : (from - root.columns >= 0 ? from - root.columns : from)
-        case Qt.Key_Down: return from < 0 ? 0 : (from + root.columns < grid.count ? from + root.columns : Math.min(grid.count - 1, Math.floor(from / root.columns) < Math.floor((grid.count - 1) / root.columns) ? grid.count - 1 : from))
-        case Qt.Key_PageUp: return Math.max(0, from - root.columns * per)
-        case Qt.Key_PageDown: return Math.min(grid.count - 1, from + root.columns * per)
-        }
-        return -1
+    function reveal(i: int): void { wall.reveal(i) }
+    function step(from: int, key: int): int { return wall.step(from, key) }
+
+    // ---- the shape of each picture, asked of the core once per file, from the top down
+    property int shaped: 0
+    function shape(e: var): real {
+        void root.shaped
+        if (e.dir || (e.kind !== "image" && e.kind !== "video") || !e.thumb) return 1
+        return Math.max(0.5, Math.min(2.8, Core.shapes[e.path + "|" + e.mtime] ?? (e.kind === "video" ? 1.78 : 1.33)))
     }
-    // What a band covers, in the grid's own coordinates: a tile counts when the band meets its square.
-    function indicesIn(x1: real, y1: real, x2: real, y2: real): var {
-        const out = []
-        const c = grid.cellWidth
-        if (c <= 0) return out
-        const g = root.gap / 2
-        for (let row = Math.max(0, Math.floor(y1 / c)); row <= Math.floor(y2 / c); row++) {
-            for (let col = Math.max(0, Math.floor(x1 / c)); col <= Math.min(root.columns - 1, Math.floor(x2 / c)); col++) {
-                const i = row * root.columns + col
-                if (i >= grid.count) break
-                const bx = col * c + g, by = row * c + g
-                if (x2 >= bx && x1 <= bx + c - root.gap && y2 >= by && y1 <= by + c - root.gap) out.push(i)
-            }
+    property int serial: 0
+    function askShapes(): void {
+        const mine = ++root.serial
+        if (!root.whole) return
+        const want = root.folder.all.filter(e => !e.dir && e.thumb && (e.kind === "image" || e.kind === "video") && Core.shapes[e.path + "|" + e.mtime] === undefined)
+        const next = from => {
+            if (!root || mine !== root.serial || from >= want.length) return
+            const part = want.slice(from, from + (from === 0 ? 240 : 2000))
+            Core.call("shapes", { paths: part.map(e => e.path) }, r => {
+                if (!root || !r.ok) return
+                const s = Core.shapes
+                for (let i = 0; i < part.length; i++) if (r.shapes[i] > 0) s[part[i].path + "|" + part[i].mtime] = r.shapes[i]
+                if (mine !== root.serial) return
+                root.shaped++
+                wall.layout()
+                next(from + part.length)
+            })
         }
-        return out
+        next(0)
     }
+    Connections { target: root.folder; function onAllChanged() { shapesSoon.restart() } }
+    Timer { id: shapesSoon; interval: 0; onTriggered: root.askShapes() }
+    onWholeChanged: root.askShapes()
+    Component.onCompleted: root.askShapes()
 
     // The folder's photos and films are made while the first screen is looked at, so a scroll finds them ready.
     function ahead(): void {
-        if (!root.visible) return
-        const f = root.pane.folder
-        if (f.mode !== "folder" || f.remote) return
-        const px = (grid.cellWidth - root.gap) * (root.Window.window?.devicePixelRatio ?? 1)
-        const start = Math.max(0, Math.floor((grid.contentY - grid.originY) / Math.max(1, grid.cellHeight)) * root.columns)
-        Core.thumbAhead(f.all.slice(start, start + 160).filter(e => !e.dir && (e.kind === "image" || e.kind === "video")), Core.thumbSize(px, true))
+        const f = root.folder
+        if (!root.visible || f.mode !== "folder" || f.remote) return
+        const px = root.least * (root.Window.window?.devicePixelRatio ?? 1)
+        Core.thumbAhead(f.all.slice(wall.first, wall.first + 160).filter(e => !e.dir && (e.kind === "image" || e.kind === "video")), Core.thumbSize(px, true))
     }
-    Timer { id: aheadSoon; interval: 450; onTriggered: root.ahead() }
-    Connections { target: root.pane.folder; function onReset() { aheadSoon.restart() } }
-    Component.onCompleted: aheadSoon.restart()
-    onColumnsChanged: aheadSoon.restart()
 
     Band {
         anchors.fill: parent
         pane: root.pane
-        view: grid
-        indicesIn: root.indicesIn
+        view: wall
+        indicesIn: wall.indicesIn
     }
 
-    GridView {
-        id: grid
+    Board {
+        id: wall
         anchors.fill: parent
-        anchors.leftMargin: Theme.dp(8) - root.gap / 2
-        anchors.rightMargin: Theme.dp(8) - root.gap / 2
-        topMargin: Theme.dp(8) - root.gap / 2
-        bottomMargin: Theme.dp(24)
-        clip: true
-        acceptedButtons: Qt.NoButton
-        boundsBehavior: Flickable.StopAtBounds
-        cellWidth: Math.floor(grid.width / root.columns)
-        cellHeight: grid.cellWidth
-        cacheBuffer: Math.max(0, grid.cellHeight)
-        // Tiles scrolled out are handed to the entries scrolling in, not made again.
-        reuseItems: true
-        model: root.pane.folder.model
-        currentIndex: -1
-        onMovementEnded: aheadSoon.restart()
+        pane: root.pane
+        gap: Theme.dp(4)
+        padX: root.whole ? Theme.dp(8) : Theme.dp(8) - wall.gap / 2
+        padTop: wall.groups.length > 0 ? 0 : Theme.dp(8)
+        columns: Math.max(1, Math.floor((wall.width - 2 * wall.padX) / root.least))
+        cellWidth: Math.floor((wall.width - 2 * wall.padX) / wall.columns)
+        cellHeight: root.whole ? root.least : wall.cellWidth
+        ratioOf: root.whole ? root.shape : null
+        insetX: root.whole ? 0 : wall.gap / 2
+        headInset: Theme.dp(10)
+        groups: root.pane.groups
+        onRested: root.ahead()
         delegate: Tile {
+            board: wall
             pane: root.pane
-            gap: root.gap
-            width: grid.cellWidth
-            height: grid.cellHeight
+            gap: wall.gap
+            width: wall.widthOf(index)
+            height: wall.heightOf(index)
         }
-        QQC.ScrollBar.vertical: Scroller {}
     }
 }

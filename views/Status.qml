@@ -15,7 +15,7 @@ Item {
         const f = root.folder
         if (!f) return ""
         void f.selRev
-        const count = f.model.count
+        const count = f.count
         if (f.selCount > 0) {
             const chosen = f.chosen()
             const files = chosen.filter(e => !e.dir)
@@ -33,6 +33,7 @@ Item {
             const found = I18n.n("%1 result", "%1 results", count)
             return (f.searching ? I18n.tr("Searching · ") : "") + found
         }
+        if (f.deep) return I18n.tr("Everything inside") + " · " + (f.limited ? I18n.tr("First %1", Fmt.num(count, 0)) : Fmt.items(count))
         let text = Fmt.items(count)
         if (f.hiddenCount > 0 && !f.showHidden) text += " · " + I18n.n("%1 hidden", "%1 hidden", f.hiddenCount)
         return text
@@ -71,6 +72,10 @@ Item {
                 f.focusPath = entry.path
                 f.go(Fmt.parent(entry.path))
             }
+        }
+        NowPlaying {
+            browser: root.browser
+            anchors.verticalCenter: parent.verticalCenter
         }
         Jobs {
             browser: root.browser

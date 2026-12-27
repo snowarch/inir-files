@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "שמירה לצד הקובץ המקורי. קבצים קיימים לעולם אינם נדרסים.",
   "No installed converter supports this format": "אף ממיר מותקן לא תומך בפורמט זה",
   "Conversion failed; the original was kept": "המרה נכשלה; המקור נשמר",
-  "Converted, but the original could not safely be moved to the trash": "הומר, אך לא ניתן היה להעביר את המקור בבטחה לפח"
+  "Converted, but the original could not safely be moved to the trash": "הומר, אך לא ניתן היה להעביר את המקור בבטחה לפח",
+  "Everything inside": "כל מה שבפנים",
+  "Folder sizes": "גודל התיקיות",
+  "Full screen": "מסך מלא",
+  "Next": "הבא",
+  "No date": "ללא תאריך",
+  "Pause": "השהיה",
+  "Play": "ניגון",
+  "Play here": "ניגון כאן",
+  "Previous": "הקודם",
+  "Shown columns": "עמודות מוצגות",
+  "Slideshow": "מצגת",
+  "Whole pictures": "תמונות שלמות",
+  "Yesterday": "אתמול",
+  "Show in groups": "הצגה בקבוצות"
 }

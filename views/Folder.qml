@@ -16,10 +16,18 @@ Item {
     property string place: Core.home
     property string loadedPlace: ""
     readonly property string paneId: "p-" + Math.random().toString(36).slice(2, 9)
-    property alias model: entries
+    // The rows on screen, in order; the views read them from here.
     property var all: []
+    readonly property int count: root.all.length
+    // Mostly music: its list shows the songs' own columns.
+    readonly property bool songs: { let n = 0, a = 0; for (const e of root.all) if (!e.dir) { n++; if (e.kind === "audio") a++ } return a > 1 && a / n >= 0.6 }
     property var rawAll: []
     property string filterText: ""
+    // Only one kind of thing in the place: image, video, audio, document; "" for all.
+    property string kindOnly: ""
+    onKindOnlyChanged: root.refreshFilter()
+    readonly property bool narrowed: root.filterText.trim().length > 0 || root.kindOnly.length > 0
+    function isKind(e: var, kind: string): bool { return kind === "document" ? ["document", "pdf", "text"].includes(e.kind) : e.kind === kind }
     property var foldedNames: null
     onRawAllChanged: root.foldedNames = null
     // Portal FileChooser filter rules: [{ type: 0 (glob) | 1 (mime), pattern: "*.png" }]. Folders always stay visible.
@@ -62,7 +70,7 @@ Item {
     property int selRev: 0
     property int current: -1
     property int anchor: -1
-    readonly property var currentEntry: { void root.selRev; return root.current >= 0 && root.current < entries.count ? entries.get(root.current) : null }
+    readonly property var currentEntry: { void root.selRev; return root.current >= 0 && root.current < root.count ? root.all[root.current] : null }
 
     property string query: ""
     property string searchRoot: ""
@@ -99,6 +107,7 @@ Item {
     Component.onCompleted: { root.held = root.watched; Core.holdWatch(root.held) }
     Component.onDestruction: {
         Core.dropWatch(root.held)
+        root.closeAll()
         Core.call("cancel", { token: "counts:" + root.paneId })
         if (root.token.length > 0) Core.call("cancel", { token: root.token })
     }
@@ -109,26 +118,22 @@ Item {
     signal applied()
     signal revealed(int index)
 
-    ListModel { id: entries }
-
     readonly property var blank: ({ name: "", path: "", dir: false, link: false, size: 0, mtime: 0, mime: "", kind: "file", icon: "",
         generic: "", hidden: false, exec: false, mode: 0, uid: 0, items: -1, thumb: false, target: "", broken: false, role: "",
-        origin: "", deleted: 0, snippet: "", line: 0, score: 0, comment: "", appIcon: "", remote: false })
-    // Every row carries every role the views read. The core sends no nulls, so a plain copy over the blank does.
+        origin: "", deleted: 0, snippet: "", line: 0, score: 0, comment: "", appIcon: "", remote: false, depth: 0 })
+    // What a row does not say for itself it takes from the blank: a large folder is not copied to fill it in.
     function rows(list: var): var {
-        const b = root.blank
-        return (list ?? []).map(e => Object.assign({}, b, e))
+        for (const e of list ?? []) Object.setPrototypeOf(e, root.blank)
+        return list ?? []
     }
-    function reindex(): void {
+    function put(list: var): void {
         const m = {}
-        for (let i = 0; i < root.all.length; i++) m[root.all[i].path] = i
+        for (let i = 0; i < list.length; i++) m[list[i].path] = i
         root.at = m
+        root.all = list
     }
     function indexOf(path: string): int { return root.at[path] ?? -1 }
 
-    function appendRows(list: var, from: int): void {
-        for (let k = from; k < list.length; k++) entries.append(list[k])
-    }
     function normalize(target: string): string {
         if (!target || target.length === 0) return Core.home
         if (target.endsWith(":")) return target
@@ -158,6 +163,8 @@ Item {
         const serial = ++root.loadSerial
         Core.call("cancel", { token: "counts:" + root.paneId })
         root.loadedPlace = ""
+        root.closeAll()
+        if (norm !== root.path) root.deep = false
         if (root.mode === "search") {
             root.stopSearch(false)
         }
@@ -169,12 +176,13 @@ Item {
         }
         root.query = ""
         root.filterText = ""
+        root.kindOnly = ""
         root.clearSel()
         root.current = -1
         root.anchor = -1
         root.syncPlace()
         // Instant Back/Forward from LRU listing cache, followed by a quiet background revalidation against disk.
-        if (root.mode === "folder" && !root.admin) {
+        if (root.mode === "folder" && !root.admin && !root.deep) {
             const cached = Core.cachedList(root.path, root.showHidden, root.sortKey, root.desc, root.dirsFirst)
             if (cached) {
                 root.apply(serial, cached, false)
@@ -187,10 +195,8 @@ Item {
         root.load(false)
     }
     function clearListing(): void {
-        root.all = []
         root.rawAll = []
-        entries.clear()
-        root.at = ({})
+        root.put([])
     }
     // Steps through the history: a negative count goes that many places back, a positive one forward. Arriving at a
     // folder above the one left, the folder on the way down is the current one, as going up does.
@@ -237,10 +243,11 @@ Item {
         const reqDirsFirst = root.dirsFirst
         const reqMode = root.mode
         const reqAdmin = root.admin && reqMode === "folder"
+        const reqDeep = root.deep && reqMode === "folder"
         if (!keep || root.loadedPlace !== root.place) root.loading = true
         const done = r => {
             if (!root || serial !== root.loadSerial) return
-            if (reqMode === "folder" && !reqAdmin) {
+            if (reqMode === "folder" && !reqAdmin && !reqDeep) {
                 if (r.ok) Core.rememberList(reqPath, reqHidden, reqSort, reqDesc, reqDirsFirst, r)
                 else if (r.error === "missing" || r.error === "notdir") Core.dropListCache([reqPath])
             }
@@ -250,7 +257,8 @@ Item {
         else if (root.mode === "recent") Core.call("recent", {}, done)
         else if (root.mode === "start") { if (keep) Core.refreshPlaces(); Core.call("recent", {}, done) }
         else if (root.mode === "search") root.runSearch()
-        else Core.call("list", { path: reqPath, hidden: reqHidden, sort: reqSort, desc: reqDesc, dirsFirst: reqDirsFirst, counts: !reqAdmin && Prefs.get("counts"), pane: root.paneId, admin: reqAdmin }, done)
+        else Core.call("list", { path: reqPath, hidden: reqHidden, sort: reqSort, desc: reqDesc, dirsFirst: reqDirsFirst, counts: !reqAdmin && Prefs.get("counts"), pane: root.paneId, admin: reqAdmin, deep: reqDeep }, done)
+        if (reqMode === "folder") for (const p in root.opened) root.readInto(p)
     }
     function reload(): void {
         if (root.mode === "search") root.runSearch()
@@ -294,21 +302,19 @@ Item {
         root.writable = r.writable ?? (root.mode === "trash")
         root.space = r.space ?? ({ total: 0, free: 0 })
         root.remote = r.remote ?? false
+        root.limited = r.limited ?? false
         let list = root.rows(r.entries)
         if (root.mode !== "folder" && !root.showHidden) list = list.filter(e => !e.hidden || root.mode === "trash")
         root.rawAll = list
-        if (root.mode !== "search" && root.mode !== "start" && (root.filterText.trim().length > 0 || (root.portalFilter && root.portalFilter.length > 0)))
+        if (root.mode !== "search" && root.mode !== "start" && (root.narrowed || (root.portalFilter && root.portalFilter.length > 0)))
             list = root.filterList(list, root.filterText)
-        // Only merge in-place when updating the SAME already-loaded folder and the model count is in sync.
-        const canMerge = keep && root.loadedPlace === root.place && entries.count === root.all.length
+        list = root.unfolded(list)
+        const same = keep && root.loadedPlace === root.place
         const currentPath = root.all[root.current]?.path ?? ""
         const anchorPath = root.all[root.anchor]?.path ?? ""
-        if (canMerge) root.merge(list)
+        if (same) root.renew(list)
         else {
-            root.all = list
-            entries.clear()
-            root.appendRows(list, 0)
-            root.reindex()
+            root.put(list)
             root.loadedPlace = root.place
             root.reset()
         }
@@ -332,47 +338,85 @@ Item {
             if (i >= 0) root.only(i)
         } else if (root.selectFirst) {
             root.selectFirst = false
-            if (entries.count > 0) root.only(0)
-        } else if (root.current >= entries.count) root.current = entries.count - 1
+            if (root.count > 0) root.only(0)
+        } else if (root.current >= root.count) root.current = root.count - 1
         root.selRev++
         root.applied()
     }
 
-    // The new list against the old one, which the rows on screen mirror: both are in the same order, so one pass finds
-    // what came, went and changed, and no row is read back from the model.
-    function merge(list: var): void {
-        const old = root.all
-        const fresh = {}
-        for (const e of list) fresh[e.path] = true
-        let i = 0, o = 0, j = 0
-        while (j < list.length) {
-            if (o >= old.length) {
-                root.appendRows(list, j)
-                break
-            }
-            const have = old[o]
-            const want = list[j]
-            if (have.path === want.path) {
-                // A folder keeps its count until the new one arrives, so a change on disk does not blank it.
-                if (want.dir && want.items < 0 && have.items >= 0) want.items = have.items
-                for (const k in want) if (have[k] !== want[k]) entries.setProperty(i, k, want[k])
-                i++; o++; j++
-            } else if (!fresh[have.path]) {
-                entries.remove(i)
-                o++
-            } else if (root.at[want.path] === undefined) {
-                entries.insert(i, want)
-                i++; j++
-            } else {
-                // Two rows swapped places (a sort key changed): the rest is laid out again.
-                entries.remove(i, entries.count - i)
-                root.appendRows(list, j)
-                break
+    // The same place read again. A folder keeps its count until the new one arrives, so a change on disk does not blank it.
+    function renew(list: var): void {
+        for (const e of list) {
+            if (!e.dir || e.items >= 0) continue
+            const have = root.all[root.at[e.path] ?? -1]
+            if (have && have.items >= 0) e.items = have.items
+        }
+        root.put(list)
+    }
+
+    // ---- folders opened in place, in the list: their entries under them, a step in
+    property bool tree: false
+    property var opened: ({})
+    onTreeChanged: root.reshape()
+    function isOpen(path: string): bool { return root.tree && root.opened[path] !== undefined }
+    function unfolded(list: var): var {
+        if (!root.tree || root.narrowed || Object.keys(root.opened).length === 0) return list
+        const out = []
+        const add = (rows, depth) => {
+            for (const e of rows) {
+                e.depth = depth
+                out.push(e)
+                if (e.dir && root.opened[e.path]) add(root.opened[e.path], depth + 1)
             }
         }
-        if (entries.count > list.length) entries.remove(list.length, entries.count - list.length)
-        root.all = list
-        root.reindex()
+        add(list, 0)
+        return out
+    }
+    // The rows laid out again from what was read, with the choice and the focus on the same files.
+    function reshape(): void {
+        if (root.loadedPlace !== root.place || root.mode !== "folder") return
+        const currentPath = root.all[root.current]?.path ?? "", anchorPath = root.all[root.anchor]?.path ?? ""
+        root.put(root.unfolded(root.filterList(root.rawAll, root.filterText)))
+        for (const p in root.selected) if (root.at[p] === undefined) delete root.selected[p]
+        root.selCount = Object.keys(root.selected).length
+        root.current = root.indexOf(currentPath)
+        root.anchor = root.indexOf(anchorPath)
+        root.selRev++
+    }
+    function readInto(path: string): void {
+        Core.call("list", { path: path, hidden: root.showHidden, sort: root.sortKey, desc: root.desc, dirsFirst: root.dirsFirst, counts: false, admin: root.admin, pane: root.paneId + path }, r => {
+            if (!root || root.opened[path] === undefined) return
+            if (!r.ok) { root.close(path); return }
+            root.opened[path] = root.rows(r.entries)
+            root.reshape()
+        })
+    }
+    function open(path: string): void {
+        if (!root.tree || root.opened[path] !== undefined) return
+        root.opened[path] = []
+        Core.holdWatch(path)
+        root.readInto(path)
+    }
+    function close(path: string): void {
+        for (const p of Object.keys(root.opened)) if (p === path || p.startsWith(path + "/")) { delete root.opened[p]; Core.dropWatch(p) }
+        root.reshape()
+    }
+    function closeAll(): void {
+        for (const p in root.opened) Core.dropWatch(p)
+        root.opened = ({})
+    }
+
+    // Every file below the place, however deep, as one list.
+    property bool deep: false
+    property bool limited: false
+    function setDeep(value: bool): void {
+        if (root.deep === value || root.mode !== "folder") return
+        root.deep = value
+        root.closeAll()
+        root.clearSel()
+        root.loadedPlace = ""
+        root.clearListing()
+        root.load(false)
     }
 
     // Folder sizes arrive after the listing.
@@ -382,15 +426,14 @@ Item {
             if (root.mode !== "folder" || path !== root.path || root.loadedPlace !== root.place) return
             for (const name in counts) {
                 const i = root.indexOf(Fmt.join(root.path, name))
-                if (i >= 0 && i < entries.count) {
-                    entries.setProperty(i, "items", counts[name])
-                    root.all[i].items = counts[name]
-                }
+                if (i >= 0) root.all[i] = Object.setPrototypeOf(Object.assign({}, root.all[i], { items: counts[name] }), root.blank)
             }
+            root.all = root.all.slice()
         }
         function onChanged(paths) {
             // Skip inotify reloads while a fresh navigation load for this place is still in flight.
             if (root.loading && root.loadedPlace !== root.place) return
+            if (root.mode === "folder" && root.tree) for (const p of paths) if (root.opened[p] !== undefined) root.readInto(p)
             if (root.mode === "folder" && paths.indexOf(root.path) >= 0) root.load(true)
             else if (root.mode === "trash" && paths.some(p => p.indexOf("/Trash/") >= 0)) root.load(true)
         }
@@ -450,34 +493,23 @@ Item {
     }
     function filterList(list: var, text: string): var {
         const q = root.foldStr(text.trim())
-        const pf = root.portalFilter
+        const pf = root.portalFilter, kind = root.kindOnly
+        const fits = e => (!kind || root.isKind(e, kind)) && (!pf?.length || root.matchesPortal(e, pf))
         if (!q) {
             root.foldedNames = null
-            return pf?.length ? list.filter(e => root.matchesPortal(e, pf)) : list
+            return pf?.length || kind ? list.filter(fits) : list
         }
         // The cache belongs to this pane and only lives for the current listing and query.
         if (!root.foldedNames) root.foldedNames = list.map(e => root.foldStr(e.name))
         const names = root.foldedNames
-        return list.filter((e, i) => root.matchesFilter(names[i], q) && (!pf?.length || root.matchesPortal(e, pf)))
+        return list.filter((e, i) => root.matchesFilter(names[i], q) && fits(e))
     }
     function refreshFilter(): void {
         if (root.loadedPlace !== root.place || root.mode === "search" || root.mode === "start") return
-        const next = root.filterList(root.rawAll, root.filterText)
-        // Both filters are subsequences of rawAll. Keep identical rows and their live delegates.
-        const old = root.all
-        const currentPath = old[root.current]?.path ?? ""
-        const anchorPath = old[root.anchor]?.path ?? ""
-        const limit = Math.min(old.length, next.length)
-        let first = 0, tail = 0
-        while (first < limit && old[first].path === next[first].path) first++
-        while (tail < limit - first && old[old.length - tail - 1].path === next[next.length - tail - 1].path) tail++
-        if (first !== old.length || first !== next.length) {
-            const remove = old.length - first - tail
-            if (remove) entries.remove(first, remove)
-            for (let k = first; k < next.length - tail; k++) entries.insert(k, next[k])
-            root.all = next
-            root.reindex()
-        }
+        const next = root.unfolded(root.filterList(root.rawAll, root.filterText))
+        const currentPath = root.all[root.current]?.path ?? ""
+        const anchorPath = root.all[root.anchor]?.path ?? ""
+        root.put(next)
         // Keep visible choices by path. Hidden files must never remain targets of an action.
         const selected = {}
         for (const path in root.selected) if (root.indexOf(path) >= 0) selected[path] = true
@@ -503,13 +535,7 @@ Item {
         root.searchStale = false
         const currentPath = root.all[root.current]?.path ?? ""
         const anchorPath = root.all[root.anchor]?.path ?? ""
-        if (entries.count === root.all.length) root.merge(list)
-        else {
-            root.all = list
-            entries.clear()
-            root.appendRows(list, 0)
-            root.reindex()
-        }
+        root.put(list)
         const kept = {}
         for (const p in root.selected) if (root.at[p] !== undefined) kept[p] = true
         root.selected = kept
@@ -538,6 +564,7 @@ Item {
         root.clearListing()
         root.mode = "search"
         root.filterText = ""
+        root.kindOnly = ""
         root.updateSearchRoot()
         root.loading = false
         root.error = ""
@@ -755,8 +782,8 @@ Item {
     // Moving with the keys: to a row, extending the choice with Shift, carrying only the focus with Ctrl.
     function moveTo(i: int, shift: bool, ctrl: bool): void {
         root.autoSearchSelection = false
-        if (entries.count === 0) return
-        i = Math.max(0, Math.min(entries.count - 1, i))
+        if (root.count === 0) return
+        i = Math.max(0, Math.min(root.count - 1, i))
         if (shift) root.range(i, false)
         else if (ctrl) { root.current = i; root.selRev++; root.revealed(i) }
         else root.only(i)

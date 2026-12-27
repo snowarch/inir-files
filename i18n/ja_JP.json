@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "オリジナルの横に保存します。既存のファイルが上書きされることはありません。",
   "No installed converter supports this format": "この形式をサポートするコンバータがインストールされていません",
   "Conversion failed; the original was kept": "変換に失敗しました。元のファイルはそのまま残っています。",
-  "Converted, but the original could not safely be moved to the trash": "変換は完了しましたが、元のファイルを安全にゴミ箱へ移動できませんでした。"
+  "Converted, but the original could not safely be moved to the trash": "変換は完了しましたが、元のファイルを安全にゴミ箱へ移動できませんでした。",
+  "Everything inside": "中身をすべて表示",
+  "Folder sizes": "フォルダーのサイズ",
+  "Full screen": "全画面",
+  "Next": "次へ",
+  "No date": "日付なし",
+  "Pause": "一時停止",
+  "Play": "再生",
+  "Play here": "ここで再生",
+  "Previous": "前へ",
+  "Shown columns": "表示する列",
+  "Slideshow": "スライドショー",
+  "Whole pictures": "画像全体を表示",
+  "Yesterday": "昨日",
+  "Show in groups": "グループで表示"
 }

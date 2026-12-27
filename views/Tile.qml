@@ -7,33 +7,38 @@ import qs.kit
 // the edges onto the selection's tint and wears a check; under the pointer, the ring in the corner chooses it alone.
 Item {
     id: root
-    required property int index
-    required property var model
-    required property string path
-    required property string name
-    required property bool dir
+    required property int slot
+    required property var board
+    readonly property int index: root.board.at(root.slot)
+    readonly property var entry: root.folder.all[root.index] ?? root.folder.blank
+    readonly property string path: root.entry.path
+    readonly property string name: root.entry.name
+    readonly property bool dir: root.entry.dir
+    visible: root.index >= 0
+    x: root.board.xOf(root.index)
+    y: root.board.yOf(root.index)
     property var pane
     property real gap: 4
 
     readonly property var folder: root.pane.folder
-    readonly property bool chosen: { void root.folder.selRev; return root.folder.isSel(root.path) }
+    readonly property bool chosen: { void root.folder.selRev; return root.index >= 0 && root.folder.isSel(root.path) }
     readonly property bool focused: root.pane.activeFocus && root.folder.current === root.index && !root.chosen
     readonly property bool lit: root.pane.active
-    readonly property bool renaming: root.pane.browser.renaming === root.path
+    readonly property bool renaming: root.index >= 0 && root.pane.browser.renaming === root.path
     readonly property bool cut: { void root.pane.browser.actions.clipRev; return root.pane.browser.actions.isCut(root.path) }
     property bool pointerMoved: false
     readonly property bool hovered: hit.containsMouse && root.pointerMoved
-    onPathChanged: root.pointerMoved = false
     // Photos and films fill their square; anything else is drawn whole, over its name.
-    readonly property bool media: !root.dir && (root.model.kind === "image" || root.model.kind === "video") && Core.wantsThumb(root.model)
-    readonly property real side: Math.max(0, root.width - root.gap)
+    readonly property bool media: !root.dir && (root.entry.kind === "image" || root.entry.kind === "video") && Core.wantsThumb(root.entry)
+    // Squares keep the gap round them inside their cell; whole pictures are laid out with it between them.
+    readonly property bool whole: root.board.ratioOf !== null
+    readonly property real side: root.whole ? Math.min(root.width, root.height) : Math.max(0, root.width - root.gap)
     readonly property real ring: Math.round(Math.max(Theme.dp(18), Math.min(Theme.dp(24), root.side * 0.15)))
     property bool dropping: false
 
     z: root.renaming ? 2 : 0
-    // Tiles are kept and handed to other entries as the gallery scrolls: one leaves with nothing of the last entry's.
-    GridView.onPooled: { root.dropping = false; root.pointerMoved = false; spring.stop() }
-    GridView.onReused: root.pointerMoved = false
+    // Handed to another entry as the view scrolls, it leaves with nothing of the last one's.
+    onPathChanged: { root.dropping = false; root.pointerMoved = false; spring.stop() }
 
     // The corner that chooses a tile and keeps the rest of the choice: the ring and a margin round it.
     function onRing(x: real, y: real): bool {
@@ -43,10 +48,10 @@ Item {
 
     Rectangle {
         id: tile
-        x: root.gap / 2
-        y: root.gap / 2
-        width: root.side
-        height: root.side
+        x: root.whole ? 0 : root.gap / 2
+        y: tile.x
+        width: root.whole ? root.width : root.side
+        height: root.whole ? root.height : root.side
         color: root.dropping ? Theme.selectionHover : root.chosen ? (root.lit ? Theme.selection : Theme.fillPress) : root.hovered && !root.media ? Theme.fillPress : Theme.fill
         Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 
@@ -59,9 +64,11 @@ Item {
                 id: icon
                 x: Math.round((parent.width - width) / 2)
                 y: root.media ? Math.round((parent.height - height) / 2) : Math.round(parent.height * (label.visible ? 0.4 : 0.5) - height / 2)
-                size: root.media ? Math.round(root.side * (root.chosen ? 0.86 : root.dropping ? 0.93 : 1)) : Math.round(root.side * 0.44)
+                size: root.media ? Math.round(tile.height * icon.draw) : Math.round(root.side * 0.44)
+                across: root.media ? Math.round(tile.width * icon.draw) : 0
+                readonly property real draw: root.chosen ? 0.88 : root.dropping ? 0.94 : 1
                 crop: root.media
-                entry: root.model
+                entry: root.entry
                 dim: root.cut
             }
             Txt {

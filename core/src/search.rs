@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 const SKIP: &[&str] = &["/proc", "/sys", "/dev", "/run", "/tmp/.X11-unix"];
 const HEAVY: &[&str] = &[".git", "node_modules", ".cache", "__pycache__", ".venv", ".gradle", ".npm", ".cargo", ".rustup", ".local/share/Trash", "target"];
 
-fn excluded(path: &std::path::Path, root: &std::path::Path, include_heavy: bool) -> bool {
+pub fn excluded(path: &std::path::Path, root: &std::path::Path, include_heavy: bool) -> bool {
     if SKIP.iter().any(|p| path.starts_with(p)) { return true; }
     if include_heavy { return false; }
     let relative = path.strip_prefix(root).unwrap_or(path);

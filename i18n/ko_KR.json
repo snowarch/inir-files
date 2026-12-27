@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "원본 옆에 저장하세요. 기존 파일은 덮어쓰지 않습니다.",
   "No installed converter supports this format": "이 형식을 지원하는 변환기가 설치되어 있지 않습니다.",
   "Conversion failed; the original was kept": "변환에 실패했습니다. 원본 파일은 유지되었습니다.",
-  "Converted, but the original could not safely be moved to the trash": "변환했지만 원본을 휴지통으로 안전하게 이동하지 못했습니다."
+  "Converted, but the original could not safely be moved to the trash": "변환했지만 원본을 휴지통으로 안전하게 이동하지 못했습니다.",
+  "Everything inside": "안에 있는 모든 파일",
+  "Folder sizes": "폴더 크기",
+  "Full screen": "전체 화면",
+  "Next": "다음",
+  "No date": "날짜 없음",
+  "Pause": "일시정지",
+  "Play": "재생",
+  "Play here": "여기서 재생",
+  "Previous": "이전",
+  "Shown columns": "표시할 열",
+  "Slideshow": "슬라이드쇼",
+  "Whole pictures": "사진 전체 보기",
+  "Yesterday": "어제",
+  "Show in groups": "그룹으로 표시"
 }

@@ -6,21 +6,26 @@ import qs.kit
 // One entry of the grid: its picture over its name. Chosen, the picture and the name sit on the selection's tint. A folder takes what is dropped on it and opens when a drag rests over it.
 Item {
     id: root
-    required property int index
-    required property var model
-    required property string path
-    required property string name
-    required property bool dir
+    required property int slot
+    required property var board
+    readonly property int index: root.board.at(root.slot)
+    readonly property var entry: root.folder.all[root.index] ?? root.folder.blank
+    readonly property string path: root.entry.path
+    readonly property string name: root.entry.name
+    readonly property bool dir: root.entry.dir
+    visible: root.index >= 0
+    x: root.board.xOf(root.index)
+    y: root.board.yOf(root.index)
     property var pane
     property real iconSize: 72
     // How much past iconSize a picture may draw: it fills the whole plate.
     property real grow: 0
 
     readonly property var folder: root.pane.folder
-    readonly property bool chosen: { void root.folder.selRev; return root.folder.isSel(root.path) }
+    readonly property bool chosen: { void root.folder.selRev; return root.index >= 0 && root.folder.isSel(root.path) }
     readonly property bool focused: root.pane.activeFocus && root.folder.current === root.index && !root.chosen
     readonly property bool lit: root.pane.active
-    readonly property bool renaming: root.pane.browser.renaming === root.path
+    readonly property bool renaming: root.index >= 0 && root.pane.browser.renaming === root.path
     readonly property bool cut: { void root.pane.browser.actions.clipRev; return root.pane.browser.actions.isCut(root.path) }
     readonly property bool hovered: hit.containsMouse && root.inside(hit.mouseX, hit.mouseY)
     // The one chosen entry's long name opens past its cell, on an opaque plate over the row below.
@@ -29,8 +34,8 @@ Item {
 
     z: root.chosen || root.renaming ? 2 : 0
 
-    // Cells are kept and handed to other entries as the grid scrolls: one leaves with nothing of the last entry's.
-    GridView.onPooled: { root.dropping = false; spring.stop() }
+    // Handed to another entry as the grid scrolls, it leaves with nothing of the last one's.
+    onPathChanged: { root.dropping = false; spring.stop() }
 
     function inside(x: real, y: real): bool {
         const inPlate = x >= plate.x && x <= plate.x + plate.width && y >= plate.y && y <= plate.y + plate.height
@@ -58,7 +63,7 @@ Item {
         y: plate.y + Math.round((plate.height - height) / 2)
         size: root.iconSize
         grow: root.grow
-        entry: root.model
+        entry: root.entry
         dim: root.cut
         scale: root.dropping ? 1.06 : 1
         Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }

@@ -7,3 +7,7 @@ singleton Core 1.0 Core.qml
 singleton Undo 1.0 Undo.qml
 singleton Toast 1.0 Toast.qml
 singleton Errors 1.0 Errors.qml
+singleton Groups 1.0 Groups.qml
+singleton Tunes 1.0 Tunes.qml
+Deck 1.0 Deck.qml
+singleton Columns 1.0 Columns.qml

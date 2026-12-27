@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "Сохраните рядом с оригиналом. Существующие файлы никогда не перезаписываются.",
   "No installed converter supports this format": "Ни один установленный конвертер не поддерживает этот формат.",
   "Conversion failed; the original was kept": "Преобразование не удалось; оригинал сохранился",
-  "Converted, but the original could not safely be moved to the trash": "Конвертировал, но оригинал не удалось безопасно переместить в корзину"
+  "Converted, but the original could not safely be moved to the trash": "Конвертировал, но оригинал не удалось безопасно переместить в корзину",
+  "Everything inside": "Всё содержимое",
+  "Folder sizes": "Размеры папок",
+  "Full screen": "Во весь экран",
+  "Next": "Далее",
+  "No date": "Без даты",
+  "Pause": "Пауза",
+  "Play": "Воспроизвести",
+  "Play here": "Воспроизвести здесь",
+  "Previous": "Назад",
+  "Shown columns": "Показанные столбцы",
+  "Slideshow": "Слайд-шоу",
+  "Whole pictures": "Изображения целиком",
+  "Yesterday": "Вчера",
+  "Show in groups": "Показывать группами"
 }

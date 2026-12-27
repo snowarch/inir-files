@@ -108,6 +108,7 @@ fn streamed(ctx: &Arc<Ctx>, op: &str, req: &Value, token: String, flag: Arc<Atom
     match op {
         "search" => search::search(ctx, req, flag.clone()),
         "dirsize" => info::dirsize(ctx, &token, paths(&req["paths"]), flag.clone()),
+        "folder_sizes" => info::folder_sizes(ctx, &token, paths(&req["paths"]), flag.clone()),
         "space_map" => info::space_map(ctx, &token, PathBuf::from(req["path"].as_str().unwrap_or("")), flag.clone()),
         "checksum" => info::checksum(ctx, &token, &PathBuf::from(req["path"].as_str().unwrap_or("")), req["algo"].as_str().unwrap_or("sha256"), flag.clone()),
         _ => {}
@@ -119,7 +120,7 @@ fn streamed(ctx: &Arc<Ctx>, op: &str, req: &Value, token: String, flag: Arc<Atom
 // not start a new count after a later navigation/cancel has already invalidated it.
 fn handle_list(ctx: &Arc<Ctx>, req: Value, token: String, flag: Arc<AtomicBool>) {
     let id = req["id"].clone();
-    match list::list(ctx, &req) {
+    match list::list(ctx, &req, &flag) {
         Ok((v, counts)) => {
             reply(ctx, &id, Ok(v));
             if let Some(c) = counts {
@@ -160,6 +161,8 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
         "ping" => Ok(json!({})),
         "stat" => Ok(json!({"entries": list::stat_many(ctx, &paths(&req["paths"]))})),
         "info" => info::info(ctx, &path),
+        "facts" => Ok(json!({"facts": info::facts(ctx, &paths(&req["paths"]))})),
+        "shapes" => Ok(json!({"shapes": thumbs::shapes(&paths(&req["paths"]))})),
         "text" => Ok(info::text_head(&path, req["limit"].as_u64().unwrap_or(262144) as usize)),
         "markdown" => markdown::markdown(&req),
         "thumb" => {
@@ -190,7 +193,7 @@ fn handle(ctx: &Arc<Ctx>, req: Value) {
             ctx.thumbs.clear();
             Ok(json!({}))
         }
-        "search" | "dirsize" | "space_map" | "checksum" => {
+        "search" | "dirsize" | "folder_sizes" | "space_map" | "checksum" => {
             // Register in stdin order, before a following cancel can be read.
             let token = req["token"].as_str().unwrap_or(&op).to_string();
             let flag = ctx.token(&token);
@@ -308,7 +311,7 @@ fn main() {
                 let is_admin = req["admin"].as_bool() == Some(true) || req["job"].as_u64().unwrap_or(0) >= admin::ADMIN_JOB_BASE;
                 let fast = !is_admin && matches!(
                     req["op"].as_str().unwrap_or(""),
-                    "ping" | "thumb" | "thumbs_clear" | "cancel" | "job_cancel" | "job_answer" | "chooser_reply" | "admin_status" | "search" | "dirsize" | "space_map" | "checksum"
+                    "ping" | "thumb" | "thumbs_clear" | "cancel" | "job_cancel" | "job_answer" | "chooser_reply" | "admin_status" | "search" | "dirsize" | "folder_sizes" | "space_map" | "checksum"
                 );
                 if !is_admin && req["op"] == "list" {
                     let token = format!("counts:{}", req["pane"].as_str().unwrap_or("default"));

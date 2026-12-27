@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "मूल के पास सहेजें. मौजूदा फ़ाइलें कभी भी ओवरराइट नहीं की जातीं.",
   "No installed converter supports this format": "कोई भी स्थापित कनवर्टर इस प्रारूप का समर्थन नहीं करता है",
   "Conversion failed; the original was kept": "रूपांतरण विफल; मूल रखा गया था",
-  "Converted, but the original could not safely be moved to the trash": "परिवर्तित किया गया, लेकिन मूल को सुरक्षित रूप से कूड़ेदान में नहीं ले जाया जा सका"
+  "Converted, but the original could not safely be moved to the trash": "परिवर्तित किया गया, लेकिन मूल को सुरक्षित रूप से कूड़ेदान में नहीं ले जाया जा सका",
+  "Everything inside": "अंदर की सभी फ़ाइलें",
+  "Folder sizes": "फ़ोल्डरों का आकार",
+  "Full screen": "पूर्ण स्क्रीन",
+  "Next": "अगला",
+  "No date": "कोई तारीख नहीं",
+  "Pause": "रोकें",
+  "Play": "चलाएँ",
+  "Play here": "यहीं चलाएँ",
+  "Previous": "पिछला",
+  "Shown columns": "दिखाए गए कॉलम",
+  "Slideshow": "स्लाइड शो",
+  "Whole pictures": "पूरी तस्वीरें",
+  "Yesterday": "कल",
+  "Show in groups": "समूहों में दिखाएँ"
 }

@@ -634,5 +634,19 @@
   "Largest %1 shown · %2 in other items": "已显示最大的 %1 · 其他项目占 %2",
   "Could not measure this folder": "无法统计此文件夹",
   "Hard links count once. Removing one may not free space.": "硬链接只计一次，删掉一个未必能释放空间。",
-  "Scan again": "重新扫描"
+  "Scan again": "重新扫描",
+  "Everything inside": "内部的所有文件",
+  "Folder sizes": "文件夹大小",
+  "Full screen": "全屏",
+  "Next": "下一个",
+  "No date": "无日期",
+  "Pause": "暂停",
+  "Play": "播放",
+  "Play here": "在此播放",
+  "Previous": "上一个",
+  "Shown columns": "显示的列",
+  "Slideshow": "幻灯片放映",
+  "Whole pictures": "完整图片",
+  "Yesterday": "昨天",
+  "Show in groups": "分组显示"
 }

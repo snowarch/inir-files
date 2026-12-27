@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "Salve ao lado do original. Os arquivos existentes nunca são substituídos.",
   "No installed converter supports this format": "Nenhum conversor instalado suporta este formato",
   "Conversion failed; the original was kept": "A conversão falhou; o original foi mantido",
-  "Converted, but the original could not safely be moved to the trash": "Convertido, mas o original não pôde ser movido com segurança para a lixeira"
+  "Converted, but the original could not safely be moved to the trash": "Convertido, mas o original não pôde ser movido com segurança para a lixeira",
+  "Everything inside": "Tudo o que há dentro",
+  "Folder sizes": "Tamanho das pastas",
+  "Full screen": "Tela cheia",
+  "Next": "Próxima",
+  "No date": "Sem data",
+  "Pause": "Pausar",
+  "Play": "Reproduzir",
+  "Play here": "Reproduzir aqui",
+  "Previous": "Anterior",
+  "Shown columns": "Colunas visíveis",
+  "Slideshow": "Apresentação de slides",
+  "Whole pictures": "Imagens inteiras",
+  "Yesterday": "Ontem",
+  "Show in groups": "Mostrar em grupos"
 }

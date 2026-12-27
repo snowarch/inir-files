@@ -4,13 +4,23 @@ import qs.services
 import qs.kit
 
 // Sound and moving pictures, played where they are shown: a bar to play, pause, seek and mute. A click on the picture
-// plays or pauses it.
+// plays or pauses it. A song plays on the app's own deck (Tunes), so it goes on when the look moves elsewhere.
 Item {
     id: root
     property string source: ""
     property bool video: true
     property bool autoplay: false
-    readonly property bool playing: player.playbackState === MediaPlayer.PlayingState
+    // A song's own entry and the ones it is among, to go on with; its length before it plays, in seconds.
+    property var entry: null
+    property var queue: []
+    property real length: 0
+    readonly property bool mine: !root.video && root.source.length > 0 && Tunes.path === root.source
+    readonly property bool playing: root.video ? player.playbackState === MediaPlayer.PlayingState : root.mine && Tunes.playing
+    readonly property real position: root.video ? player.position : root.mine ? Tunes.position : 0
+    readonly property real duration: root.video ? player.duration : root.mine && Tunes.duration > 0 ? Tunes.duration : root.length * 1000
+    readonly property bool muted: root.video ? audio.muted : Tunes.muted
+    // Started by being looked at, it stops with the look; started by hand, it goes on.
+    property bool passing: false
     readonly property real barHeight: Theme.dp(40)
     // A film shows its bar while the pointer moves over it, and lets the picture be once the pointer rests.
     property bool awake: false
@@ -20,7 +30,23 @@ Item {
     }
     Timer { id: rest; interval: 1800; onTriggered: root.awake = false }
 
-    function toggle(): void { root.playing ? player.pause() : player.play() }
+    function start(): void {
+        if (root.video) { player.play(); return }
+        const list = root.queue.length > 0 ? root.queue : root.entry ? [root.entry] : []
+        const at = list.findIndex(e => e.path === root.source)
+        if (at >= 0) Tunes.start(list, at)
+    }
+    function toggle(): void {
+        root.passing = false
+        if (!root.video) { if (root.mine) Tunes.toggle(); else root.start() }
+        else if (root.playing) player.pause()
+        else player.play()
+    }
+    function seek(ms: real): void { const to = Math.max(0, Math.min(root.duration, ms)); if (root.video) player.position = to; else if (root.mine) Tunes.seek(to) }
+    function mute(): void { if (root.video) audio.muted = !audio.muted; else Tunes.mute() }
+    function volume(step: real): void { if (root.video) { audio.muted = false; audio.volume = Math.max(0, Math.min(1, audio.volume + step)) } else Tunes.volume(step) }
+    function begin(): void { if (root.autoplay && root.source.length > 0) { root.passing = true; root.start() } }
+    signal ended()
     function clock(ms: real): string {
         const s = Math.max(0, Math.floor(ms / 1000))
         const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
@@ -29,16 +55,16 @@ Item {
 
     MediaPlayer {
         id: player
-        source: root.source.length > 0 ? Fmt.url(root.source) : ""
+        source: root.video && root.source.length > 0 ? Fmt.url(root.source) : ""
         audioOutput: AudioOutput {
             id: audio
             volume: 0.85
         }
         videoOutput: root.video ? screen : null
-        onSourceChanged: if (root.autoplay) Qt.callLater(() => player.play())
+        onMediaStatusChanged: if (player.mediaStatus === MediaPlayer.EndOfMedia) root.ended()
     }
-    Component.onCompleted: if (root.autoplay) player.play()
-    Component.onDestruction: player.stop()
+    onSourceChanged: Qt.callLater(root.begin)
+    Component.onDestruction: { player.stop(); if (root.passing && root.mine) Tunes.stop() }
 
     VideoOutput {
         id: screen
@@ -77,7 +103,7 @@ Item {
             anchors.left: playAct.right
             anchors.leftMargin: Theme.dp(4)
             anchors.verticalCenter: parent.verticalCenter
-            text: root.clock(player.position)
+            text: root.clock(root.position)
             size: Theme.small
             color: bar.ink2
             font.features: { "tnum": 1 }
@@ -90,7 +116,7 @@ Item {
             anchors.rightMargin: Theme.dp(10)
             anchors.verticalCenter: parent.verticalCenter
             height: Theme.dp(20)
-            readonly property real frac: player.duration > 0 ? player.position / player.duration : 0
+            readonly property real frac: root.duration > 0 ? Math.min(1, root.position / root.duration) : 0
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: Theme.dp(4); radius: Theme.pill(height); color: root.video ? Qt.rgba(1, 1, 1, 0.22) : Theme.fillPress }
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * track.frac; height: Theme.dp(4); radius: Theme.pill(height); color: root.video ? "#ffffff" : Theme.accent }
             Rectangle {
@@ -106,8 +132,8 @@ Item {
                 id: seek
                 anchors.fill: parent
                 hoverEnabled: true
-                enabled: player.seekable
-                function at(x: real): void { player.position = Math.max(0, Math.min(1, x / width)) * player.duration }
+                enabled: root.video ? player.seekable : root.mine
+                function at(x: real): void { root.seek(Math.max(0, Math.min(1, x / width)) * root.duration) }
                 onPressed: mouse => at(mouse.x)
                 onPositionChanged: mouse => { if (pressed) at(mouse.x) }
             }
@@ -117,7 +143,7 @@ Item {
             anchors.right: muteAct.left
             anchors.rightMargin: Theme.dp(2)
             anchors.verticalCenter: parent.verticalCenter
-            text: root.clock(player.duration)
+            text: root.clock(root.duration)
             size: Theme.small
             color: bar.ink2
             font.features: { "tnum": 1 }
@@ -128,9 +154,10 @@ Item {
             anchors.rightMargin: Theme.dp(4)
             anchors.verticalCenter: parent.verticalCenter
             round: true
-            glyph: audio.muted ? "volume_off" : "volume_up"
+            glyph: root.muted ? "volume_off" : "volume_up"
             tint: bar.ink
-            onClicked: audio.muted = !audio.muted
+            onClicked: root.mute()
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; onWheel: wheel => root.volume(wheel.angleDelta.y > 0 ? 0.05 : -0.05) }
         }
     }
 }

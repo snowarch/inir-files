@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "Simpan di samping aslinya. File yang ada tidak pernah ditimpa.",
   "No installed converter supports this format": "Tidak ada konverter terpasang yang mendukung format ini",
   "Conversion failed; the original was kept": "Konversi gagal; yang asli disimpan",
-  "Converted, but the original could not safely be moved to the trash": "Konversi berhasil, tetapi berkas asli tidak dapat dipindahkan ke Sampah dengan aman."
+  "Converted, but the original could not safely be moved to the trash": "Konversi berhasil, tetapi berkas asli tidak dapat dipindahkan ke Sampah dengan aman.",
+  "Everything inside": "Semua di dalamnya",
+  "Folder sizes": "Ukuran folder",
+  "Full screen": "Layar penuh",
+  "Next": "Berikutnya",
+  "No date": "Tanpa tanggal",
+  "Pause": "Jeda",
+  "Play": "Putar",
+  "Play here": "Putar di sini",
+  "Previous": "Sebelumnya",
+  "Shown columns": "Kolom yang ditampilkan",
+  "Slideshow": "Salindia",
+  "Whole pictures": "Gambar utuh",
+  "Yesterday": "Kemarin",
+  "Show in groups": "Tampilkan dalam grup"
 }

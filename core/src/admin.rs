@@ -270,7 +270,7 @@ fn handle_admin(ctx: &Arc<Ctx>, req: Value) {
     let path = PathBuf::from(req["path"].as_str().unwrap_or(""));
     let res: Result<Value, String> = match op {
         "ping" => Ok(json!({"uid": unsafe { libc::geteuid() }})),
-        "list" => match crate::list::list(ctx, &req) {
+        "list" => match crate::list::list(ctx, &req, &std::sync::atomic::AtomicBool::new(false)) {
             Ok((v, _)) => Ok(v),
             Err(e) => Err(e),
         },

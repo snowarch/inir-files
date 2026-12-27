@@ -288,6 +288,30 @@ pub fn start(ctx: Arc<Ctx>) {
     }
 }
 
+/// How wide each picture is for its height, as it stands once turned: 0 when it cannot be told. A thumbnail already made
+/// says it for a film too, and costs one small read.
+pub fn shapes(paths: &[PathBuf]) -> Vec<f64> {
+    let shape = |path: &PathBuf| -> f64 {
+        let ratio = |d: imagesize::ImageSize| if d.width > 1 && d.height > 1 { d.width as f64 / d.height as f64 } else { 0.0 };
+        let (cache, _) = crate::sealed::cache_for(path);
+        let made = ["large", "x-large", "normal", "xx-large"].iter().filter_map(|s| imagesize::size(cache_path(&cache, path, s)).ok()).map(ratio).find(|r| *r > 0.0);
+        if let Some(r) = made {
+            return (r * 1000.0).round() / 1000.0;
+        }
+        let r = imagesize::size(path).map(ratio).unwrap_or(0.0);
+        let turned = r > 0.0 && matches!(exif_of(path).0, 5..=8);
+        ((if turned { 1.0 / r } else { r }) * 1000.0).round() / 1000.0
+    };
+    if paths.len() < 64 {
+        return paths.iter().map(shape).collect();
+    }
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 6);
+    std::thread::scope(|s| {
+        let parts: Vec<_> = paths.chunks(paths.len().div_ceil(threads)).map(|part| s.spawn(move || part.iter().map(shape).collect::<Vec<_>>())).collect();
+        parts.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    })
+}
+
 fn hash(uri: &str) -> String {
     format!("{:x}", Md5::digest(uri.as_bytes()))
 }

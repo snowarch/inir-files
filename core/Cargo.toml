@@ -30,6 +30,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # LocalSend v2.1 HTTPS transport (self-signed TLS, pure Rust, zero OpenSSL C dependency).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
+lofty = { version = "0.26", default-features = false }
 
 [profile.release]
 opt-level = 3

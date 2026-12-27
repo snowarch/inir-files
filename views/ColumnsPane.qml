@@ -111,28 +111,14 @@ Item {
     }
     Component.onCompleted: if (!root.folder.loading) root.shown = root.folder.path
 
-    function reveal(i: int): void { if (i >= 0) current.positionViewAtIndex(i, ListView.Contain) }
-    function step(from: int, key: int): int {
-        const per = Math.max(1, Math.floor(current.height / root.rowHeight) - 1)
-        switch (key) {
-        case Qt.Key_Up: return from < 0 ? 0 : from - 1
-        case Qt.Key_Down: return from + 1
-        case Qt.Key_PageUp: return Math.max(0, from - per)
-        case Qt.Key_PageDown: return Math.min(current.count - 1, from + per)
-        }
-        return -1
-    }
+    function reveal(i: int): void { current.reveal(i) }
+    function step(from: int, key: int): int { return current.step(from, key) }
     // Left climbs a column, right steps into the chosen folder.
     function lateral(key: int): bool {
         const f = root.folder
         if (key === Qt.Key_Left && root.trail.length > 0) { f.focusPath = f.path; f.go(Fmt.parent(f.path)); return true }
         if (key === Qt.Key_Right && root.peek.length > 0) { f.selectFirst = true; f.go(root.peek); return true }
         return false
-    }
-    function indicesIn(x1: real, y1: real, x2: real, y2: real): var {
-        const out = []
-        for (let i = Math.max(0, Math.floor(y1 / root.rowHeight)); i <= Math.floor(y2 / root.rowHeight) && i < current.count; i++) out.push(i)
-        return out
     }
     // A click in a column that is not the place: that column becomes the place, with what was clicked chosen.
     function pick(dir: string, path: string): void {
@@ -185,7 +171,7 @@ Item {
         width: root.colWidth
         height: root.rowHeight
         // Rows are kept and handed to other entries as a column scrolls: one leaves with nothing of the last entry's.
-        ListView.onPooled: { row.dropping = false; spring.stop() }
+        onEntryChanged: { row.dropping = false; spring.stop() }
         Rectangle {
             readonly property real r: Theme.round(8)
             anchors.fill: parent
@@ -413,29 +399,28 @@ Item {
                     anchors.fill: parent
                     pane: root.pane
                     view: current
-                    indicesIn: root.indicesIn
-                    rowAt: (x, y) => current.indexAt(x, y)
+                    indicesIn: current.indicesIn
+                    rowAt: current.indexAt
                 }
-                ListView {
+                Board {
                     id: current
                     anchors.fill: parent
-                    anchors.topMargin: Theme.dp(6)
-                    clip: true
-                    acceptedButtons: Qt.NoButton
-                    boundsBehavior: Flickable.StopAtBounds
-                    reuseItems: true
-                    model: root.folder.model
-                    currentIndex: -1
+                    pane: root.pane
+                    padTop: Theme.dp(6)
+                    cellHeight: root.rowHeight
                     delegate: Entry {
                         id: hereRow
-                        required property var model
-                        required property int index
+                        required property int slot
+                        readonly property int index: current.at(hereRow.slot)
+                        readonly property var model: root.folder.all[hereRow.index] ?? root.folder.blank
+                        visible: hereRow.index >= 0
+                        y: current.yOf(hereRow.index)
                         entry: model
                         on: { void root.folder.selRev; return root.folder.isSel(model.path) }
                         strong: root.pane.active
                         joinUp: { void root.folder.selRev; const e = root.folder.all[hereRow.index - 1]; return hereRow.on && !!e && root.folder.isSel(e.path) }
                         joinDown: { void root.folder.selRev; const e = root.folder.all[hereRow.index + 1]; return hereRow.on && !!e && root.folder.isSel(e.path) }
-                        editing: root.pane.browser.renaming === model.path
+                        editing: hereRow.index >= 0 && root.pane.browser.renaming === model.path
                         onPressed: (mouse, from) => {
                             root.pane.pressItem(hereRow.index, mouse, from)
                             if (mouse.button === Qt.LeftButton) root.pane.ready(hereRow.icon, root.iconSize)
@@ -459,10 +444,9 @@ Item {
                             }
                         }
                     }
-                    QQC.ScrollBar.vertical: Scroller {}
                 }
                 Caption {
-                    visible: root.settled && current.count === 0
+                    visible: root.settled && root.folder.count === 0
                     x: Theme.dp(16)
                     y: Theme.dp(14)
                     width: parent.width - Theme.dp(32)

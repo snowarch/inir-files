@@ -1,6 +1,7 @@
 .pragma library
 // What a terminal writes in place of an icon, by the name the app asks for: ANSi's set.
 var all = {
+    account_tree: "├",
     add: "+",
     add_link: "+",
     admin_panel_settings: "#",
@@ -12,6 +13,7 @@ var all = {
     arrow_forward: "→",
     arrow_upward: "↑",
     article: "≡",
+    aspect_ratio: "□",
     bolt: "»",
     bookmark: "*",
     bookmark_add: "+",
@@ -67,6 +69,8 @@ var all = {
     folder_zip: "z",
     font_download: "A",
     format_list_numbered: "#",
+    fullscreen: "□",
+    fullscreen_exit: "▫",
     grid_view: "::",
     hard_drive: "▤",
     home: "~",
@@ -111,6 +115,9 @@ var all = {
     send: "→",
     settings: "*",
     side_navigation: "◧",
+    skip_next: "»",
+    skip_previous: "«",
+    slideshow: "▷",
     smartphone: "▮",
     sort: "↕",
     space_dashboard: "▦",
@@ -133,6 +140,7 @@ var all = {
     upload_file: "↑",
     usb: "▪",
     vertical_split: "◫",
+    view_agenda: "=",
     view_column: "⫼",
     view_list: "≡",
     view_sidebar: "◨",

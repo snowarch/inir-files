@@ -508,7 +508,36 @@ Item {
             { text: I18n.tr("Columns"), glyph: "view_column", keys: "Ctrl+3", checked: v === "columns", run: () => root.setView("columns") },
             { text: I18n.tr("Gallery"), glyph: "photo_library", keys: "Ctrl+4", checked: v === "gallery", run: () => root.setView("gallery") }
         ]
-        return pane?.folder.mode === "search" ? options.filter((_, i) => i !== 2) : options
+        const f = pane?.folder
+        const shown = f?.mode === "search" ? options.filter((_, i) => i !== 2) : options
+        return shown.concat([{ separator: true }], root.lookEntries())
+    }
+    // How the entries are laid out, whichever view draws them.
+    function lookEntries(): var {
+        const pane = root.browser.activePane, f = pane?.folder, v = pane?.displayMode
+        if (!f || v === "columns") return []
+        const cols = v === "list" ? root.columnEntries() : []
+        const out = cols.length > 0 ? [{ text: I18n.tr("Shown columns"), glyph: "view_column", sub: cols }] : []
+        out.push({ text: I18n.tr("Show in groups"), glyph: "view_agenda", keys: "Ctrl+Shift+G", checked: pane.grouped, run: () => root.toggleGroups() })
+        if (v === "gallery") out.push({ text: I18n.tr("Whole pictures"), glyph: "aspect_ratio", checked: Prefs.get("wholePictures") === true, run: () => Prefs.set("wholePictures", !Prefs.get("wholePictures")) })
+        if (f.mode === "folder") out.push({ text: I18n.tr("Everything inside"), glyph: "account_tree", keys: "Ctrl+Shift+E", checked: f.deep, run: () => root.toggleDeep() })
+        return out
+    }
+    function columnEntries(): var {
+        const f = root.browser.activePane?.folder
+        if (!f || f.mode !== "folder" || f.deep) return []
+        const on = Columns.shown(f.songs)
+        return Columns.order.map(k => ({ text: Columns.titles[k], checked: on.includes(k), run: () => Columns.toggle(f.songs, k) }))
+            .concat([{ separator: true }, { text: I18n.tr("Folder sizes"), glyph: "straighten", checked: Prefs.get("folderSizes") === true, run: () => Prefs.set("folderSizes", !Prefs.get("folderSizes")) }])
+    }
+    function toggleGroups(): void {
+        const pane = root.browser.activePane
+        if (!pane || pane.displayMode === "columns" || pane.folder.mode === "start") return
+        Prefs.set("groups", Object.assign({}, Prefs.get("groups"), { [pane.displayMode]: !pane.grouped }))
+    }
+    function toggleDeep(): void {
+        const pane = root.browser.activePane
+        if (pane && pane.folder.mode === "folder" && pane.displayMode !== "columns") pane.folder.setDeep(!pane.folder.deep)
     }
     function newEntries(pane: var): var {
         const out = [{ text: I18n.tr("Empty file"), glyph: "draft", run: () => root.newFile(pane, "") }]
@@ -551,7 +580,7 @@ Item {
         pane.activate()
         if (f.mode === "trash") {
             root.menus.open([
-                { text: I18n.tr("Empty trash"), glyph: "delete_forever", danger: true, enabled: f.model.count > 0, run: () => root.emptyTrash() },
+                { text: I18n.tr("Empty trash"), glyph: "delete_forever", danger: true, enabled: f.count > 0, run: () => root.emptyTrash() },
                 { text: I18n.tr("Select all"), glyph: "select_all", keys: "Ctrl+A", run: () => f.selectAll() },
                 { separator: true },
                 { text: I18n.tr("Sort by"), glyph: "sort", sub: root.sortEntries() },
@@ -608,6 +637,11 @@ Item {
                 if (one) out.push({ text: I18n.tr("Open in new window"), glyph: "open_in_browser", run: () => root.browser.newWindow(one.path) })
             }
             if (dirs.length === 0 || one) out.push({ text: I18n.tr("Open with"), glyph: "apps", sub: root.openWithEntries(list, apps) })
+            const songs = list.filter(e => e.kind === "audio")
+            if (songs.length > 0 && !root.browser.chooser) out.push({ text: I18n.tr("Play here"), glyph: "play_arrow", run: () => {
+                const all = songs.length > 1 ? songs : f.all.filter(e => e.kind === "audio")
+                Tunes.start(all, Math.max(0, all.findIndex(e => e.path === songs[0].path)))
+            } })
             // While its formats are asked for, a file that can have some holds the row's place.
             const formats = conversion?.formats ?? []
             if (one && !one.dir && !root.browser.chooser && !f.admin && (formats.length > 0 || ["image", "video", "audio"].indexOf(one.kind) >= 0)) out.push({ text: I18n.tr("Convert to…"), glyph: "transform", enabled: writable && formats.length > 0, run: () => root.sheet(convertSheet, { path: one.path, formats: conversion.formats, mediaKind: conversion.kind, canReplace: !one.link }) })

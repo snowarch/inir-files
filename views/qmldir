@@ -2,6 +2,7 @@ module qs.views
 Folder 1.0 Folder.qml
 Listing 1.0 Listing.qml
 Pane 1.0 Pane.qml
+Board 1.0 Board.qml
 HomePane 1.0 HomePane.qml
 GridPane 1.0 GridPane.qml
 ListPane 1.0 ListPane.qml
@@ -43,5 +44,6 @@ LocalSendOfferSheet 1.0 LocalSendOfferSheet.qml
 Browser 1.0 Browser.qml
 Media 1.0 Media.qml
 Player 1.0 Player.qml
+NowPlaying 1.0 NowPlaying.qml
 Code 1.0 Code.qml
 Travel 1.0 Travel.qml

@@ -20,6 +20,11 @@ Singleton {
         density: 1,             // 0.9 compact, 1 regular, 1.1 roomy
         motion: true,
         view: "grid",           // grid, list, columns, gallery
+        groups: ({ gallery: true }), // headings, by view: { grid, list, gallery }
+        wholePictures: true,    // the gallery keeps each picture's shape; off, it cuts them to squares
+        listColumns: ["mtime", "size", "kind"],
+        songColumns: ["artist", "album", "length", "size"], // in a folder that is mostly music
+        folderSizes: false,     // a folder's size in the list is all it holds, not how many things
         zoom: 3,                // grid icon step, 1..7
         listZoom: 1,            // list row step, 0..2
         sort: "name",           // name, size, mtime, kind, ext
@@ -82,6 +87,11 @@ Singleton {
     property real density: Number(root.initVal("density"))
     property bool motion: root.initVal("motion") === true
     property string view: String(root.initVal("view"))
+    property var groups: root.initVal("groups")
+    property bool wholePictures: root.initVal("wholePictures") === true
+    property var listColumns: root.initVal("listColumns")
+    property var songColumns: root.initVal("songColumns")
+    property bool folderSizes: root.initVal("folderSizes") === true
     property int zoom: Number(root.initVal("zoom"))
     property int listZoom: Number(root.initVal("listZoom"))
     property string sort: String(root.initVal("sort"))

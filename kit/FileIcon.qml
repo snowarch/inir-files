@@ -13,14 +13,17 @@ Item {
     property bool badge: true
     // How much larger than size a thumbnail may draw: the grid lets a picture fill its whole plate.
     property real grow: 0
-    // The picture fills the whole square and is cut to it, as the gallery shows it, rather than fitting inside.
+    // The picture fills its whole room and is cut to it, as the gallery shows it, rather than fitting inside.
     property bool crop: false
+    // With crop: how wide that room is, when it is not a square.
+    property real across: 0
+    readonly property real room: root.across > 0 ? root.across : root.size
 
     readonly property string path: root.entry?.path ?? ""
     readonly property real mtime: root.entry?.mtime ?? 0
     readonly property real dpr: root.Window.window?.devicePixelRatio ?? 1
-    readonly property real px: (root.size + root.grow) * root.dpr
-    readonly property string thumbSize: Core.thumbSize(root.px, root.crop)
+    readonly property real px: (Math.max(root.size, root.room) + root.grow) * root.dpr
+    readonly property string thumbSize: Core.thumbSize(root.px, root.crop && root.across === 0)
     // Decode at the freedesktop bucket size, not the exact pixel width: zooming inside a bucket scales the resident GPU
     // texture immediately with zero disk re-decode.
     readonly property int thumbPx: root.thumbSize === "normal" ? 128 : root.thumbSize === "large" ? 256 : root.thumbSize === "x-large" ? 512 : 1024
@@ -36,23 +39,22 @@ Item {
     property bool thumbSettled: true
     property var asked: null
 
-    implicitWidth: root.size
+    implicitWidth: root.room
     implicitHeight: root.size
     opacity: root.dim ? 0.5 : (root.entry?.hidden ? 0.62 : 1)
 
     function ask(): void {
         if (root.asked) Core.unthumb(root.asked.path, root.asked.size, root.asked.mtime, root)
         root.asked = null
-        if (!root.wantsThumb || root.path.length === 0) { root.thumbFile = ""; root.thumbSettled = true; return }
-        root.asked = { path: root.path, size: root.thumbSize, mtime: root.mtime }
-        const known = Core.thumb(root.path, root.thumbSize, root.mtime, root)
+        if (root.wish.length === 0) { root.thumbFile = ""; root.thumbSettled = true; return }
+        root.asked = { path: root.entry.path, size: root.thumbSize, mtime: root.entry.mtime ?? 0 }
+        const known = Core.thumb(root.asked.path, root.asked.size, root.asked.mtime, root)
         root.thumbFile = known ?? ""
         root.thumbSettled = known !== null
     }
-    onPathChanged: root.ask()
-    onMtimeChanged: root.ask()
-    onThumbSizeChanged: root.ask()
-    onWantsThumbChanged: root.ask()
+    // One wish for what the picture is of: a cell handed to another entry asks once, for the new file at its own time.
+    readonly property string wish: root.wantsThumb ? root.entry.path + "|" + root.thumbSize + "|" + (root.entry.mtime ?? 0) : ""
+    onWishChanged: root.ask()
     Component.onCompleted: root.ask()
     Component.onDestruction: if (root.asked) Core.unthumb(root.asked.path, root.asked.size, root.asked.mtime, root)
 
@@ -78,8 +80,8 @@ Item {
     Image {
         id: thumb
         anchors.centerIn: parent
-        width: root.size + root.grow
-        height: width
+        width: root.room + root.grow
+        height: root.size + root.grow
         visible: root.showThumb
         // Release decoded bitmaps when hidden (inactive tabs) and disable Qt's unbounded global pixmap cache
         // so browsing photo folders never accumulates hundreds of MB across directories.
@@ -130,8 +132,8 @@ Item {
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
         anchors.centerIn: parent
-        width: root.crop ? root.size + root.grow : Math.round((root.size + root.grow) * 0.94)
-        height: root.crop ? width : Math.round(width * (root.entry?.kind === "video" ? 0.5625 : 0.75))
+        width: root.crop ? root.room + root.grow : Math.round((root.size + root.grow) * 0.94)
+        height: root.crop ? root.size + root.grow : Math.round(width * (root.entry?.kind === "video" ? 0.5625 : 0.75))
         radius: root.crop ? 0 : Math.max(2, Math.round(root.size * 0.04))
         color: Theme.fill
     }

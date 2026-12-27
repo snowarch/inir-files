@@ -233,6 +233,62 @@ fn probe(path: &Path) -> Option<Value> {
     Some(out)
 }
 
+/// What a list's own columns say of a file: a song's title, artist, album and length, a film's length and picture, a
+/// picture's size. One answer per path, in their order.
+pub fn facts(ctx: &Ctx, paths: &[PathBuf]) -> Vec<Value> {
+    let one = |path: &PathBuf| -> Value {
+        let len = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        let mime = ctx.mime.of_file(path, &util::name_of(path), len);
+        match ctx.mime.kind(&mime) {
+            "audio" => song(path).unwrap_or_else(|| json!({})),
+            "video" => probe(path).map(|p| json!({"length": p["duration"], "width": p["video"]["width"], "height": p["video"]["height"]})).unwrap_or_else(|| json!({})),
+            "image" => imagesize::size(path).map(|d| json!({"width": d.width, "height": d.height})).unwrap_or_else(|_| json!({})),
+            _ => json!({}),
+        }
+    };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out = std::sync::Mutex::new(vec![json!({}); paths.len()]);
+    std::thread::scope(|s| {
+        for _ in 0..paths.len().min(4) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(path) = paths.get(i) else { break };
+                let fact = one(path);
+                out.lock().unwrap()[i] = fact;
+            });
+        }
+    });
+    out.into_inner().unwrap()
+}
+
+fn song(path: &Path) -> Option<Value> {
+    use lofty::prelude::*;
+    let file = lofty::probe::Probe::open(path).ok()?.guess_file_type().ok()?.options(lofty::config::ParseOptions::new().read_cover_art(false)).read().ok()?;
+    let tag = file.primary_tag().or_else(|| file.first_tag());
+    let text = |v: Option<std::borrow::Cow<str>>| v.map(|t| t.trim().to_string()).unwrap_or_default();
+    Some(json!({
+        "title": text(tag.and_then(|t| t.title())), "artist": text(tag.and_then(|t| t.artist())), "album": text(tag.and_then(|t| t.album())),
+        "track": tag.and_then(|t| t.track()).unwrap_or(0), "length": file.properties().duration().as_secs_f64(),
+    }))
+}
+
+/// How much each folder holds, one after the other, each told as soon as it is known.
+pub fn folder_sizes(ctx: &Ctx, token: &str, paths: Vec<PathBuf>, stop: Arc<AtomicBool>) {
+    for path in paths {
+        let (mut size, mut stack) = (0u64, vec![path.clone()]);
+        let mut seen = std::collections::HashSet::new();
+        while let Some(dir) = stack.pop() {
+            if stop.load(Ordering::Relaxed) { return; }
+            for de in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let Ok(m) = de.metadata() else { continue };
+                if m.is_dir() { stack.push(de.path()); }
+                else if m.nlink() < 2 || seen.insert((m.dev(), m.ino())) { size += m.len(); }
+            }
+        }
+        ctx.out.event("foldersize", json!({"token": token, "path": path.to_string_lossy(), "size": size}));
+    }
+}
+
 fn pdf(path: &Path) -> Option<Value> {
     let raw = util::run_out("pdfinfo", &[&path.to_string_lossy()], 5000)?;
     let mut out = serde_json::Map::new();

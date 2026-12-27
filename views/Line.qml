@@ -6,48 +6,56 @@ import qs.kit
 // tint; chosen rows next to each other join into one plate, rounded only at its ends.
 Item {
     id: root
-    required property int index
-    required property var model
-    required property string path
-    required property string name
-    required property bool dir
-    required property real size
-    required property real mtime
-    required property int items
-    required property string comment
-    required property string origin
-    required property real deleted
-    required property string snippet
-    required property string target
-    required property bool link
+    required property int slot
+    required property var board
+    readonly property int index: root.board.at(root.slot)
+    readonly property var entry: root.folder.all[root.index] ?? root.folder.blank
+    readonly property string path: root.entry.path
+    readonly property string name: root.entry.name
+    readonly property bool dir: root.entry.dir
+    visible: root.index >= 0
+    x: root.board.xOf(root.index)
+    y: root.board.yOf(root.index)
+    readonly property real size: root.entry.size
+    readonly property real mtime: root.entry.mtime
+    readonly property int items: root.entry.items
+    readonly property string comment: root.entry.comment
+    readonly property string origin: root.entry.origin
+    readonly property real deleted: root.entry.deleted
+    readonly property string snippet: root.entry.snippet
+    readonly property bool link: root.entry.link
+    // How deep under a folder opened in place, and the room its mark takes before the picture.
+    readonly property int depth: root.entry.depth
+    readonly property real step: root.folder.tree ? Theme.dp(18) : 0
+    readonly property bool unfolded: { void root.folder.all; return root.dir && root.folder.isOpen(root.path) }
     property var pane
     property var columns: []
     property real iconSize: Theme.dp(20)
     property bool compact: false
 
     readonly property var folder: root.pane.folder
-    readonly property bool chosen: { void root.folder.selRev; return root.folder.isSel(root.path) }
+    readonly property bool chosen: { void root.folder.selRev; return root.index >= 0 && root.folder.isSel(root.path) }
     readonly property bool focused: root.pane.activeFocus && root.folder.current === root.index && !root.chosen
     readonly property bool lit: root.pane.active
-    readonly property bool renaming: root.pane.browser.renaming === root.path
+    readonly property bool renaming: root.index >= 0 && root.pane.browser.renaming === root.path
     readonly property bool cut: { void root.pane.browser.actions.clipRev; return root.pane.browser.actions.isCut(root.path) }
     readonly property real nameWidth: root.columns.length > 0 ? root.columns[0].width : root.width
     property bool pointerMoved: false
     readonly property bool hovered: hit.containsMouse && root.pointerMoved
-    onPathChanged: root.pointerMoved = false
     readonly property bool searchResult: root.folder.mode === "search"
     readonly property bool joinUp: { void root.folder.selRev; const e = root.folder.all[root.index - 1]; return root.chosen && !!e && root.folder.isSel(e.path) }
     readonly property bool joinDown: { void root.folder.selRev; const e = root.folder.all[root.index + 1]; return root.chosen && !!e && root.folder.isSel(e.path) }
     property bool dropping: false
-    // Rows are kept and handed to other entries as the list scrolls: one leaves with nothing of the last entry's.
-    ListView.onPooled: { root.dropping = false; root.pointerMoved = false; spring.stop() }
-    ListView.onReused: root.pointerMoved = false
+    // Handed to another entry as the view scrolls, it leaves with nothing of the last one's.
+    onPathChanged: { root.dropping = false; root.pointerMoved = false; spring.stop() }
 
     function value(key: string): string {
         switch (key) {
-        case "size": return root.dir ? (root.items >= 0 ? Fmt.items(root.items) : "") : Fmt.size(root.size)
+        case "size":
+            if (root.dir && Prefs.get("folderSizes")) { void Core.factRev; const s = Core.folderSize(root.path); return s >= 0 ? Fmt.size(s) : "…" }
+            return root.dir ? (root.items >= 0 ? Fmt.items(root.items) : "") : Fmt.size(root.size)
         case "mtime": return Fmt.when(root.mtime)
-        case "kind": return Theme.say(root.comment.length > 0 ? root.comment : root.model.kind)
+        case "kind": return Theme.say(root.comment.length > 0 ? root.comment : root.entry.kind)
         case "origin": return Fmt.pretty(Fmt.parent(root.origin))
         case "deleted": return Fmt.when(root.deleted)
         case "where": {
@@ -60,6 +68,17 @@ Item {
             return rest.length === 0 ? head : root.folder.scope === "indexed" ? "/" + rest : rest
         }
         case "snippet": return root.snippet
+        case "ext": { const n = Fmt.stem(root.name); return root.dir || n >= root.name.length ? "" : root.name.slice(n + 1).toLowerCase() }
+        case "mode": return "rwxrwxrwx".split("").map((c, i) => root.entry.mode & (256 >> i) ? c : "-").join("")
+        }
+        if (root.index < 0) return ""
+        void Core.factRev
+        const f = Core.fact(root.entry)
+        if (!f) return ""
+        switch (key) {
+        case "title": case "artist": case "album": return f[key] ?? ""
+        case "length": return f.length > 0 ? Fmt.duration(f.length) : ""
+        case "dimensions": return f.width > 0 ? f.width + " × " + f.height : ""
         }
         return ""
     }
@@ -87,31 +106,41 @@ Item {
             height: parent.height
             Loader {
                 id: icon
-                x: Theme.dp(10)
+                x: Theme.dp(10) + root.step * (root.depth + 1)
                 y: Math.round((parent.height - height) / 2)
                 width: root.iconSize
                 height: width
                 sourceComponent: root.compact ? symbolic : fullIcon
             }
+            Glyph {
+                id: turn
+                visible: root.step > 0 && root.dir
+                x: icon.x - width - Theme.dp(2)
+                anchors.verticalCenter: parent.verticalCenter
+                name: "chevron_right"
+                size: Theme.dp(16)
+                color: Theme.ink3
+                rotation: root.unfolded ? 90 : 0
+            }
             Component {
                 id: symbolic
                 Glyph {
                     size: root.iconSize
-                    name: root.model.broken ? "link_off" : root.link ? "link" : root.dir ? "folder" : ({
+                    name: root.entry.broken ? "link_off" : root.link ? "link" : root.dir ? "folder" : ({
                         image: "image", video: "movie", audio: "music_note",
                         document: "description", pdf: "picture_as_pdf", text: "description",
                         code: "code", archive: "folder_zip", disk: "hard_drive",
                         font: "font_download", app: "apps", executable: "terminal"
-                    })[root.model.kind] ?? "draft"
+                    })[root.entry.kind] ?? "draft"
                     color: root.chosen ? Theme.ink : Theme.ink2
-                    opacity: root.cut ? 0.5 : root.model.hidden ? 0.62 : 1
+                    opacity: root.cut ? 0.5 : root.entry.hidden ? 0.62 : 1
                 }
             }
             Component {
                 id: fullIcon
                 FileIcon {
                     size: root.iconSize
-                    entry: root.model
+                    entry: root.entry
                     dim: root.cut
                 }
             }
@@ -158,7 +187,7 @@ Item {
                         active: root.folder.content && root.snippet.length > 0
                         visible: active
                         sourceComponent: MatchText {
-                            value: (root.model.line > 0 ? I18n.tr("Line %1", Fmt.num(root.model.line, 0)) + " · " : "") + root.snippet
+                            value: (root.entry.line > 0 ? I18n.tr("Line %1", Fmt.num(root.entry.line, 0)) + " · " : "") + root.snippet
                             query: root.folder.query
                             literal: true
                             selected: root.chosen
@@ -218,17 +247,26 @@ Item {
         onPositionChanged: root.pointerMoved = true
         onExited: root.pointerMoved = false
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        drag.target: root.renaming ? null : proxy
+        drag.target: root.renaming || hit.turned ? null : proxy
         drag.threshold: Theme.dp(8)
         drag.onActiveChanged: { if (drag.active) root.pane.carry(); else { proxy.x = 0; proxy.y = 0 } }
         onPressed: mouse => {
             // Search results are actionable across the whole row; ordinary folders retain band selection from other columns.
             if ((!root.searchResult && mouse.x > root.nameWidth) || root.renaming) { mouse.accepted = false; return }
+            hit.turned = mouse.button === Qt.LeftButton && turn.visible && mouse.x < Theme.dp(6) + icon.x && mouse.x >= turn.x
+            if (hit.turned) {
+                root.pane.activate()
+                if (root.unfolded) root.folder.close(root.path)
+                else root.folder.open(root.path)
+                return
+            }
             root.pane.pressItem(root.index, mouse, hit)
             if (mouse.button === Qt.LeftButton) root.pane.ready(icon, root.iconSize)
         }
-        onReleased: mouse => { if (!drag.active) root.pane.releaseItem(root.index, mouse) }
-        onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton && !Prefs.get("singleClick")) root.pane.openItem(root.index, false) }
+        // The press fell on the mark that opens a folder in place.
+        property bool turned: false
+        onReleased: mouse => { if (hit.turned) return; if (!drag.active) root.pane.releaseItem(root.index, mouse) }
+        onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton && !hit.turned && !Prefs.get("singleClick")) root.pane.openItem(root.index, false) }
         onClicked: mouse => { if (mouse.button === Qt.MiddleButton) root.pane.openItem(root.index, true) }
         Hold { onHeld: at => { if ((root.searchResult || at.x <= root.nameWidth) && !root.renaming) root.pane.holdItem(root.index, at, hit) } }
     }

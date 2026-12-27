@@ -173,9 +173,9 @@ Item {
         const f = root.folder
         if (!f) return ({})
         if (f.mode === "start") return { glyph: "space_dashboard", title: I18n.tr("Start"), text: Core.places.host ?? "" }
-        if (f.mode === "trash") return { glyph: "delete", title: I18n.tr("Trash"), text: Fmt.items(f.model.count) }
-        if (f.mode === "recent") return { glyph: "schedule", title: I18n.tr("Recent"), text: Fmt.items(f.model.count) }
-        return { glyph: "search", title: I18n.tr("Search"), text: f.searching ? I18n.tr("Searching…") : I18n.n("%1 result", "%1 results", f.model.count) }
+        if (f.mode === "trash") return { glyph: "delete", title: I18n.tr("Trash"), text: Fmt.items(f.count) }
+        if (f.mode === "recent") return { glyph: "schedule", title: I18n.tr("Recent"), text: Fmt.items(f.count) }
+        return { glyph: "search", title: I18n.tr("Search"), text: f.searching ? I18n.tr("Searching…") : I18n.n("%1 result", "%1 results", f.count) }
     }
 
     Flickable {
@@ -200,6 +200,7 @@ Item {
                 visible: !root.many && !root.placeOnly && !!root.entry
                 entry: root.many || root.placeOnly ? null : root.entry
                 admin: !!root.folder && root.folder.admin
+                queue: root.entry?.kind === "audio" && root.folder ? root.folder.all.filter(e => e.kind === "audio") : []
             }
 
             // Several chosen: their icons stacked like cards.

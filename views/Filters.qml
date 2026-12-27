@@ -138,6 +138,31 @@ Item {
         }
     }
 
+    // Nothing typed yet: the last searches, one press away.
+    Row {
+        id: past
+        visible: root.shown && root.browser.head.searchEmpty && controls.childrenRect.height <= Theme.dp(32)
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.dp(16)
+        y: controls.y
+        height: Theme.dp(30)
+        spacing: Theme.dp(2)
+        readonly property real room: root.width - controls.childrenRect.width - Theme.dp(72)
+        readonly property var words: past.visible && past.room > Theme.dp(140) ? Prefs.recall("searches", []).slice(0, Math.min(4, Math.floor(past.room / Theme.dp(130)))) : []
+        Glyph { visible: past.words.length > 0; anchors.verticalCenter: parent.verticalCenter; name: "schedule"; size: Theme.dp(16); color: Theme.ink3 }
+        Repeater {
+            model: past.words
+            Pill {
+                required property string modelData
+                compact: true
+                height: Theme.dp(30)
+                kind: "ghost"
+                text: modelData.length > 18 ? modelData.slice(0, 17) + "…" : modelData
+                onClicked: root.browser.head.searchFor(modelData)
+            }
+        }
+    }
+
     Row {
         id: state
         // Opacity and not visible: a hidden row has no width to measure the room with.
@@ -157,9 +182,9 @@ Item {
             text: {
                 const f = root.folder
                 if (!root.searching || !f) return ""
-                const count = I18n.n("%1 result", "%1 results", f.model.count)
+                const count = I18n.n("%1 result", "%1 results", f.count)
                 if (f.searchError) return Errors.text(f.searchError)
-                if (f.searchLimited) return I18n.tr("First %1", Fmt.num(f.model.count, 0))
+                if (f.searchLimited) return I18n.tr("First %1", Fmt.num(f.count, 0))
                 if (f.searchSkipped) return I18n.tr("Some locations skipped · %1", count)
                 return count
             }

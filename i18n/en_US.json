@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "Save beside the original. Existing files are never overwritten.",
   "No installed converter supports this format": "No installed converter supports this format",
   "Conversion failed; the original was kept": "Conversion failed; the original was kept",
-  "Converted, but the original could not safely be moved to the trash": "Converted, but the original could not safely be moved to the trash"
+  "Converted, but the original could not safely be moved to the trash": "Converted, but the original could not safely be moved to the trash",
+  "Everything inside": "Everything inside",
+  "Folder sizes": "Folder sizes",
+  "Full screen": "Full screen",
+  "Next": "Next",
+  "No date": "No date",
+  "Pause": "Pause",
+  "Play": "Play",
+  "Play here": "Play here",
+  "Previous": "Previous",
+  "Shown columns": "Shown columns",
+  "Slideshow": "Slideshow",
+  "Whole pictures": "Whole pictures",
+  "Yesterday": "Yesterday",
+  "Show in groups": "Show in groups"
 }

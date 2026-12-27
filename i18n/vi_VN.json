@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "Lưu bên cạnh bản gốc. Các tập tin hiện có không bao giờ bị ghi đè.",
   "No installed converter supports this format": "Không có trình chuyển đổi được cài đặt nào hỗ trợ định dạng này",
   "Conversion failed; the original was kept": "Chuyển đổi không thành công; bản gốc đã được giữ",
-  "Converted, but the original could not safely be moved to the trash": "Đã chuyển đổi nhưng không thể chuyển bản gốc vào thùng rác một cách an toàn"
+  "Converted, but the original could not safely be moved to the trash": "Đã chuyển đổi nhưng không thể chuyển bản gốc vào thùng rác một cách an toàn",
+  "Everything inside": "Mọi thứ bên trong",
+  "Folder sizes": "Kích thước thư mục",
+  "Full screen": "Toàn màn hình",
+  "Next": "Tiếp theo",
+  "No date": "Không có ngày",
+  "Pause": "Tạm dừng",
+  "Play": "Phát",
+  "Play here": "Phát tại đây",
+  "Previous": "Trước đó",
+  "Shown columns": "Cột hiển thị",
+  "Slideshow": "Trình chiếu",
+  "Whole pictures": "Ảnh nguyên vẹn",
+  "Yesterday": "Hôm qua",
+  "Show in groups": "Hiện theo nhóm"
 }

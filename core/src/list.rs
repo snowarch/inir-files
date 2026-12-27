@@ -195,7 +195,36 @@ impl Counts {
 // A folder this large is read on every core: each entry costs a stat, and a name without a type costs a read.
 const SPLIT_AT: usize = 512;
 
-pub fn list(ctx: &Arc<Ctx>, req: &Value) -> Result<(Value, Option<Counts>), String> {
+// A whole tree as one list stops here: past it a search answers better than scrolling.
+const DEEP_CAP: usize = 20_000;
+
+/// Every file below a folder, however deep, nearest first; what no one looks for (.git, node_modules, caches) is left out,
+/// and a link to a folder is not followed. The flag says whether it stopped at the cap.
+fn below(top: &Path, show_hidden: bool, stop: &AtomicBool) -> (Vec<PathBuf>, bool) {
+    let mut out = Vec::new();
+    let mut line = std::collections::VecDeque::from([top.to_path_buf()]);
+    while let Some(dir) = line.pop_front() {
+        if stop.load(Ordering::Relaxed) { break; }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let hides = if show_hidden { HashSet::new() } else { dot_hidden(&dir) };
+        for de in rd.flatten() {
+            let name = de.file_name();
+            let name = name.to_string_lossy();
+            if !show_hidden && (name.starts_with('.') || hides.contains(name.as_ref())) { continue; }
+            let path = de.path();
+            if de.file_type().is_ok_and(|t| t.is_dir()) {
+                if !crate::search::excluded(&path, top, false) { line.push_back(path); }
+            } else if out.len() >= DEEP_CAP {
+                return (out, true);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    (out, false)
+}
+
+pub fn list(ctx: &Arc<Ctx>, req: &Value, stop: &AtomicBool) -> Result<(Value, Option<Counts>), String> {
     let raw = req["path"].as_str().unwrap_or("");
     let path = PathBuf::from(if raw.is_empty() { util::home().to_string_lossy().into_owned() } else { raw.to_string() });
     let show_hidden = req["hidden"].as_bool().unwrap_or(false);
@@ -204,7 +233,9 @@ pub fn list(ctx: &Arc<Ctx>, req: &Value) -> Result<(Value, Option<Counts>), Stri
     let dh = dot_hidden(&path);
     // Hidden entries do not need stat, MIME sniffing or thumbnail capability checks when not shown.
     let mut hidden = 0;
-    let names: Vec<PathBuf> = rd.flatten().filter_map(|de| {
+    let deep = req["deep"].as_bool().unwrap_or(false);
+    let (found, limited) = if deep { below(&path, show_hidden, stop) } else { (Vec::new(), false) };
+    let names: Vec<PathBuf> = if deep { found } else { rd.flatten().filter_map(|de| {
         let name = de.file_name();
         let name = name.to_string_lossy();
         if name.starts_with('.') || dh.contains(name.as_ref()) {
@@ -212,7 +243,7 @@ pub fn list(ctx: &Arc<Ctx>, req: &Value) -> Result<(Value, Option<Counts>), Stri
             if !show_hidden { return None; }
         }
         Some(de.path())
-    }).collect();
+    }).collect() };
     let read = |part: &[PathBuf]| part.iter().filter_map(|p| entry(ctx, p, &roles, &dh)).collect::<Vec<_>>();
     let all: Vec<Value> = if names.len() < SPLIT_AT {
         read(&names)
@@ -248,6 +279,7 @@ pub fn list(ctx: &Arc<Ctx>, req: &Value) -> Result<(Value, Option<Counts>), Stri
         "writable": util::can_write(&path),
         "space": {"total": total, "free": free},
         "remote": remote,
+        "limited": limited,
     });
     // Move the rows into the reply instead of serializing a second copy of every role.
     reply["entries"] = Value::Array(entries);
@@ -299,6 +331,21 @@ pub fn stat_many(ctx: &Ctx, paths: &[PathBuf]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_tree_reads_as_one_list() {
+        let top = std::env::temp_dir().join(format!("inir-files-below-{}", std::process::id()));
+        fs::create_dir_all(top.join("a/b")).unwrap();
+        fs::create_dir_all(top.join("node_modules")).unwrap();
+        for f in ["1", "a/2", "a/b/3", "a/.4", "node_modules/5"] { fs::write(top.join(f), "").unwrap(); }
+        std::os::unix::fs::symlink(&top, top.join("a/round")).unwrap();
+        let names = |hidden| below(&top, hidden, &AtomicBool::new(false)).0.iter().map(|p| util::name_of(p)).collect::<Vec<_>>();
+        let mut plain = names(false);
+        plain.sort();
+        assert_eq!(plain, ["1", "2", "3", "round"]);
+        assert!(names(true).contains(&".4".to_string()) && !names(true).contains(&"5".to_string()));
+        fs::remove_dir_all(&top).unwrap();
+    }
 
     #[test]
     fn cached_keys_preserve_natural_order_and_directory_priority() {

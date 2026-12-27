@@ -22,12 +22,13 @@ Item {
         if (f.mode === "trash") return ["name", "origin", "deleted", "size"]
         if (f.mode === "recent") return ["name", "where", "mtime", "size"]
         if (f.mode === "search") return ["name", "mtime", "size"]
-        return ["name", "mtime", "size", "kind"]
+        if (f.deep) return ["name", "where", "mtime", "size"]
+        return ["name"].concat(Columns.shown(f.songs))
     }
-    readonly property var titles: ({ name: I18n.tr("Name"), size: I18n.tr("Size"), mtime: I18n.tr("Modified"), kind: I18n.tr("Kind"),
+    readonly property var titles: Object.assign({}, Columns.titles, { name: I18n.tr("Name"), size: I18n.tr("Size"), mtime: I18n.tr("Modified"), kind: I18n.tr("Kind"),
         origin: I18n.tr("Original location"), deleted: I18n.tr("Deleted"), where: I18n.tr("Location"), snippet: I18n.tr("Match") })
     readonly property var sortable: ({ name: "name", size: "size", mtime: "mtime", kind: "kind" })
-    readonly property var defaults: ({ size: 132, mtime: 176, kind: 190, origin: 240, deleted: 150, where: 260, snippet: 320 })
+    readonly property var defaults: ({ ext: 110, length: 90, dimensions: 130, title: 240, artist: 190, album: 190, mode: 130, size: 132, mtime: 176, kind: 190, origin: 240, deleted: 150, where: 260, snippet: 320 })
     property var widths: Prefs.recall("columns", ({}))
     property var searchWidths: Prefs.recall("searchColumns", ({}))
     readonly property bool searching: root.folder.mode === "search"
@@ -60,21 +61,21 @@ Item {
     }
     readonly property real contentWidth: root.columns.reduce((a, c) => a + c.width, 0) + Theme.dp(root.folder.mode === "search" ? 16 : 12)
 
-    function reveal(i: int): void { if (i >= 0) list.positionViewAtIndex(i, ListView.Contain) }
-    function step(from: int, key: int): int {
-        const per = Math.max(1, Math.floor(list.height / root.rowHeight) - 1)
-        switch (key) {
-        case Qt.Key_Up: return from < 0 ? 0 : from - 1
-        case Qt.Key_Down: return from + 1
-        case Qt.Key_PageUp: return Math.max(0, from - per)
-        case Qt.Key_PageDown: return Math.min(list.count - 1, from + per)
+    function reveal(i: int): void { list.reveal(i) }
+    function step(from: int, key: int): int { return list.step(from, key) }
+    // Right opens the folder in place, then steps into it; Left folds it, then climbs to the folder it is in.
+    function lateral(key: int): bool {
+        const f = root.folder, i = f.current, e = f.all[i]
+        if (!f.tree || !e) return false
+        if (key === Qt.Key_Right) {
+            if (!e.dir) return true
+            if (!f.isOpen(e.path)) f.open(e.path)
+            else if ((f.all[i + 1]?.depth ?? 0) > e.depth) f.only(i + 1)
+            return true
         }
-        return -1
-    }
-    function indicesIn(x1: real, y1: real, x2: real, y2: real): var {
-        const out = []
-        for (let i = Math.max(0, Math.floor(y1 / root.rowHeight)); i <= Math.floor(y2 / root.rowHeight) && i < list.count; i++) out.push(i)
-        return out
+        if (e.dir && f.isOpen(e.path)) { f.close(e.path); return true }
+        for (let k = i - 1; e.depth > 0 && k >= 0; k--) if (f.all[k].depth < e.depth) { f.only(k); break }
+        return true
     }
 
     // ---- headings
@@ -104,7 +105,7 @@ Item {
                     }
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
-                        x: col.modelData.key === "size" ? parent.width - width - Theme.dp(12) : (col.index === 0 ? Theme.dp(10) + root.iconSize + root.nameInset : Theme.dp(10))
+                        x: col.modelData.key === "size" ? parent.width - width - Theme.dp(12) : (col.index === 0 ? Theme.dp(root.folder.tree ? 28 : 10) + root.iconSize + root.nameInset : Theme.dp(10))
                         spacing: Theme.dp(4)
                         layoutDirection: col.modelData.key === "size" ? Qt.RightToLeft : Qt.LeftToRight
                         Caption {
@@ -124,8 +125,13 @@ Item {
                         id: colMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        enabled: col.sortKey.length > 0
-                        onClicked: root.pane.browser.actions.sortBy(col.sortKey)
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.LeftButton) { if (col.sortKey.length > 0) root.pane.browser.actions.sortBy(col.sortKey); return }
+                            const p = colMouse.mapToItem(root.pane.browser.stage, mouse.x, mouse.y)
+                            const entries = root.pane.browser.actions.columnEntries()
+                            if (entries.length > 0) root.pane.browser.menus.open(entries, p.x, p.y)
+                        }
                     }
                     MouseArea {
                         visible: col.index > 0
@@ -197,34 +203,32 @@ Item {
             anchors.fill: parent
             pane: root.pane
             view: list
-            indicesIn: root.indicesIn
-            rowAt: (x, y) => list.indexAt(x, y)
+            indicesIn: list.indicesIn
+            rowAt: list.indexAt
         }
 
-        ListView {
+        Board {
             id: list
             anchors.fill: parent
-            topMargin: Theme.dp(4)
-            bottomMargin: Theme.dp(24)
-            clip: true
-            acceptedButtons: Qt.NoButton
-            boundsBehavior: Flickable.StopAtBounds
+            pane: root.pane
+            padTop: list.groups.length > 0 ? 0 : Theme.dp(4)
+            contentWidth: Math.max(list.width, root.contentWidth)
+            cellWidth: list.contentWidth
+            cellHeight: root.rowHeight
+            headHeight: Theme.dp(root.compact ? 32 : 38)
+            headInset: Theme.dp(16)
+            groups: root.pane.groups
             flickableDirection: Flickable.AutoFlickDirection
-            contentWidth: root.contentWidth
-            cacheBuffer: Math.max(0, root.rowHeight * (root.folder.mode === "search" ? 4 : 12))
-            reuseItems: true
-            model: root.folder.model
-            currentIndex: -1
             onMovementStarted: root.folder.autoSearchSelection = false
             delegate: Line {
+                board: list
                 pane: root.pane
                 columns: root.columns
                 iconSize: root.iconSize
                 compact: root.compact
-                width: Math.max(list.width, root.contentWidth)
+                width: list.cellWidth
                 height: root.rowHeight
             }
-            QQC.ScrollBar.vertical: Scroller {}
             QQC.ScrollBar.horizontal: Scroller { orientation: Qt.Horizontal }
         }
     }

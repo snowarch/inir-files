@@ -23,6 +23,7 @@ FocusScope {
     function closeFilter(): void {
         root.filterOpen = false
         folder.filterText = ""
+        folder.kindOnly = ""
         root.forceActiveFocus()
     }
     function setViewMode(mode: string): void {
@@ -67,6 +68,13 @@ FocusScope {
     readonly property Item view: loader.item ? loader.item.view : null
     // The view scrolls sideways itself (columns, a list wider than the pane): a sideways swipe is its own.
     readonly property bool sideways: loader.item?.sideways ?? false
+    // Headings by what the place is sorted by, turned on for each view on its own.
+    readonly property bool grouped: Prefs.get("groups")[root.displayMode] === true && folder.mode !== "start"
+    readonly property var groups: {
+        if (!root.grouped || root.displayMode === "columns") return []
+        const key = folder.mode === "trash" ? "deleted" : folder.mode === "recent" ? "mtime" : folder.mode === "search" ? folder.searchSortKey : folder.sortKey
+        return key === "relevance" ? [] : Groups.of(folder.all, key, folder.mode === "folder" && folder.dirsFirst)
+    }
     property bool dropHover: false
     property int narrowOnRelease: -1
     property string pressedPath: ""
@@ -109,6 +117,7 @@ FocusScope {
     Folder {
         id: folder
         browser: root.browser
+        tree: root.displayMode === "list" && folder.mode === "folder" && !folder.deep
         onRevealed: i => { if (loader.item && !root.pendingScroll) loader.item.reveal(i) }
         onPlaceChanged: {
             if (root.view && root.shownPlace.length > 0) root.memo[root.shownPlace] = root.view.contentY
@@ -249,7 +258,7 @@ FocusScope {
         }
         if ((k === Qt.Key_Left || k === Qt.Key_Right) && v.lateral && !ctrl && !shift && v.lateral(k)) { event.accepted = true; return }
         if (k === Qt.Key_Home) { f.moveTo(0, shift, ctrl); event.accepted = true; return }
-        if (k === Qt.Key_End) { f.moveTo(f.model.count - 1, shift, ctrl); event.accepted = true; return }
+        if (k === Qt.Key_End) { f.moveTo(f.count - 1, shift, ctrl); event.accepted = true; return }
         if (k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Up || k === Qt.Key_Down || k === Qt.Key_PageUp || k === Qt.Key_PageDown) {
             const to = v.step(f.current, k)
             if (to >= 0) f.moveTo(to, shift, ctrl)
@@ -277,9 +286,10 @@ FocusScope {
             return
         }
         if (k === Qt.Key_Escape) {
-            if (root.filterOpen || f.filterText.length > 0) root.closeFilter()
+            if (root.filterOpen || f.narrowed) root.closeFilter()
             else if (f.mode === "search" || root.browser.head.searchOpen) root.browser.head.escapeSearch()
             else if (f.selCount > 0) f.clearSel()
+            else if (f.deep) f.setDeep(false)
             else if (root.browser.chooser) root.browser.cancelChooser()
             event.accepted = true
             return
@@ -391,9 +401,9 @@ FocusScope {
         const f = folder
         if (f.mode === "start") return ""
         if (f.error.length > 0) return "error"
-        if (f.model.count > 0) return ""
+        if (f.count > 0) return ""
         if (f.loading) return f.slow ? "loading" : ""
-        if (f.mode !== "search" && f.filterText.trim().length > 0) return "infilter"
+        if (f.mode !== "search" && f.narrowed) return f.filterText.trim().length > 0 ? "infilter" : "filtered"
         if (f.mode === "search") return !f.asked ? "searchready" : f.searching ? "searching" : f.searchError ? "searcherror" : f.searchStopped ? "stopped" : f.searchSkipped ? "partial" : f.hasSearchFilters ? "filtered" : "nothing"
         return f.mode
     }
@@ -573,13 +583,13 @@ FocusScope {
         anchors.bottomMargin: Theme.dp(14)
         sourceComponent: Item {
             id: fBar
-            width: Math.min(root.width - Theme.dp(32), Theme.dp(340))
+            width: Math.min(root.width - Theme.dp(32), Theme.dp(340) + fKinds.width)
             height: Theme.dp(40)
             function focusInput(): void { fInput.forceActiveFocus(); fInput.selectAll() }
             function pick(last: bool): void {
-                if (!folder.model.count) return
+                if (!folder.count) return
                 loader.forceActiveFocus()
-                folder.only(last ? folder.model.count - 1 : 0)
+                folder.only(last ? folder.count - 1 : 0)
             }
             RectangularShadow {
                 anchors.fill: fPlate
@@ -637,13 +647,37 @@ FocusScope {
                 }
                 Txt {
                     id: fCount
-                    anchors.right: fClose.left
+                    anchors.right: fKinds.left
                     anchors.rightMargin: Theme.dp(6)
                     anchors.verticalCenter: parent.verticalCenter
-                    text: folder.filterText.trim().length > 0 ? (folder.all.length + "/" + folder.rawAll.length) : ""
+                    text: folder.narrowed ? (folder.all.length + "/" + folder.rawAll.length) : ""
                     size: Theme.caption
                     color: Theme.ink3
                     font.features: { "tnum": 1 }
+                }
+                // The kinds this place has, when it has more than one.
+                Row {
+                    id: fKinds
+                    anchors.right: fClose.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property var all: [
+                        { kind: "image", glyph: "image", name: I18n.tr("Images") },
+                        { kind: "video", glyph: "movie", name: I18n.tr("Videos") },
+                        { kind: "audio", glyph: "music_note", name: I18n.tr("Music") },
+                        { kind: "document", glyph: "description", name: I18n.tr("Documents") }
+                    ].filter(k => folder.rawAll.some(e => folder.isKind(e, k.kind)))
+                    Repeater {
+                        model: fKinds.all.length > 1 || folder.kindOnly ? fKinds.all : []
+                        Act {
+                            required property var modelData
+                            size: Theme.dp(28)
+                            glyphSize: Theme.dp(16)
+                            glyph: modelData.glyph
+                            tip: modelData.name
+                            on: folder.kindOnly === modelData.kind
+                            onClicked: folder.kindOnly = on ? "" : modelData.kind
+                        }
+                    }
                 }
                 Act {
                     id: fClose

@@ -204,6 +204,14 @@ FloatingWindow {
     // ---- the window itself
     function newWindow(path: string): void { root.newWindowRequested(path) }
     function startSystemMove(): void { const w = stageItem.Window.window; if (w && w.startSystemMove) w.startSystemMove() }
+    property bool fullscreen: false
+    function setFullscreen(on: bool): void {
+        const w = stageItem.Window.window
+        if (!w || root.fullscreen === on) return
+        root.fullscreen = on
+        if (on) w.showFullScreen()
+        else w.showNormal()
+    }
     function toggleMaximized(): void {
         const w = stageItem.Window.window
         if (!w) return
@@ -672,6 +680,8 @@ FloatingWindow {
     Key { sequence: "Ctrl+2"; always: true; onActivated: root.actions.setView("list") }
     Key { sequence: "Ctrl+3"; always: true; onActivated: root.actions.setView("columns") }
     Key { sequence: "Ctrl+4"; always: true; onActivated: root.actions.setView("gallery") }
+    Key { sequence: "Ctrl+Shift+G"; onActivated: root.actions.toggleGroups() }
+    Key { sequence: "Ctrl+Shift+E"; onActivated: root.actions.toggleDeep() }
     Key { sequence: "Ctrl+I"; always: true; onActivated: Prefs.set("aside", !Prefs.get("aside")) }
     Key { sequence: "F9"; always: true; onActivated: root.toggleRail() }
     Key { sequence: "Escape"; enabled: root.railOpen; onActivated: root.railOpen = false }

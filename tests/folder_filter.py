@@ -26,25 +26,25 @@ ShellRoot {
                 const start = Date.now()
                 for (const q of ["a", "ar", "arb", "arbo", "arbol"]) f.filterText = q
                 console.log("Five edits (ms)", Date.now() - start)
-                if (f.model.count !== 5000 || f.model.get(4999).name !== "Árbol4999.txt") return Qt.exit(1)
+                if (f.count !== 5000 || f.all[4999].name !== "Árbol4999.txt") return Qt.exit(1)
                 f.only(1234)
                 f.filterText = ""
-                if (f.model.count !== 5001 || f.current !== 1234 || f.selectedNames !== "Árbol1234.txt") return Qt.exit(2)
+                if (f.count !== 5001 || f.current !== 1234 || f.selectedNames !== "Árbol1234.txt") return Qt.exit(2)
                 f.filterText = "rck"
-                if (f.model.count !== 1 || f.model.get(0).name !== "Rock.jpg" || f.selCount) return Qt.exit(3)
+                if (f.count !== 1 || f.all[0].name !== "Rock.jpg" || f.selCount) return Qt.exit(3)
                 f.filterText = ""
             }
             f.only(5000)
             f.filterText = "arb"
-            if (f.selCount || f.selectedNames || f.model.count !== 5000) return Qt.exit(4)
+            if (f.selCount || f.selectedNames || f.count !== 5000) return Qt.exit(4)
             f.portalFilter = [{type: 0, pattern: "*.jpg"}]
-            if (f.model.count) return Qt.exit(5)
+            if (f.count) return Qt.exit(5)
             f.filterText = ""
-            if (f.model.count !== 1 || f.model.get(0).path !== "/test/image") return Qt.exit(6)
+            if (f.count !== 1 || f.all[0].path !== "/test/image") return Qt.exit(6)
             f.portalFilter = null
             f.filterText = "rock"
             f.apply(f.loadSerial, {ok: true, entries: [{name: "Other", path: "/other"}]}, true)
-            if (f.model.count) return Qt.exit(7)
+            if (f.count) return Qt.exit(7)
             console.log("FOLDER_FILTER_PASS")
             Qt.exit(0)
         })

@@ -634,5 +634,19 @@
   "Save beside the original. Existing files are never overwritten.": "حفظ بجانب الأصل. لا يتم الكتابة فوق الملفات الموجودة أبدًا.",
   "No installed converter supports this format": "لا يوجد محول مثبت يدعم هذا التنسيق",
   "Conversion failed; the original was kept": "فشل التحويل؛ تم الاحتفاظ بالأصل",
-  "Converted, but the original could not safely be moved to the trash": "تم التحويل، ولكن لا يمكن نقل النسخة الأصلية بأمان إلى سلة المهملات"
+  "Converted, but the original could not safely be moved to the trash": "تم التحويل، ولكن لا يمكن نقل النسخة الأصلية بأمان إلى سلة المهملات",
+  "Everything inside": "كل ما بالداخل",
+  "Folder sizes": "أحجام المجلدات",
+  "Full screen": "ملء الشاشة",
+  "Next": "التالي",
+  "No date": "بلا تاريخ",
+  "Pause": "إيقاف مؤقت",
+  "Play": "تشغيل",
+  "Play here": "تشغيل هنا",
+  "Previous": "السابق",
+  "Shown columns": "الأعمدة المعروضة",
+  "Slideshow": "عرض شرائح",
+  "Whole pictures": "الصور كاملة",
+  "Yesterday": "أمس",
+  "Show in groups": "عرض في مجموعات"
 }

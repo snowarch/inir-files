@@ -76,7 +76,7 @@ Item {
         f.search(search.text, true)
         // Enter before the answer waits for it: what is on screen still answers the words before.
         root.waitingAction = f.searchStale ? action : ""
-        if (f.searchStale || f.model.count === 0) return
+        if (f.searchStale || f.count === 0) return
         const i = Math.max(0, f.current)
         f.only(i)
         const entry = f.all[i]
@@ -95,9 +95,11 @@ Item {
         const q = search.text.trim()
         if (q.length > 0) Prefs.remember("searches", [q].concat(Prefs.recall("searches", []).filter(w => w !== q)).slice(0, 12))
     }
+    readonly property bool searchEmpty: search.text.trim().length === 0
+    function searchFor(words: string): void { search.text = words; root.typed(); search.input.forceActiveFocus() }
     function pastWords(): var {
         const list = Prefs.recall("searches", [])
-        return list.map(w => ({ text: w, glyph: "schedule", run: () => { search.text = w; root.typed(); search.input.forceActiveFocus() } }))
+        return list.map(w => ({ text: w, glyph: "schedule", run: () => root.searchFor(w) }))
             .concat(list.length > 0 ? [{ separator: true }, { text: I18n.tr("Forget these searches"), glyph: "delete", run: () => Prefs.remember("searches", []) }] : [])
     }
     function refocus(): void { if (root.searchOpen) search.input.forceActiveFocus() }
@@ -297,7 +299,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             glyph: "sort"
             tip: I18n.tr("Sort")
-            onClicked: root.browser.menus.openAt(root.browser.actions.sortEntries(), sortAct, true)
+            onClicked: root.browser.menus.openAt(root.browser.actions.sortEntries().concat([{ separator: true }], root.browser.actions.lookEntries()), sortAct, true)
         }
         Act {
             id: newTabAct
