@@ -57,7 +57,6 @@ Item {
                 text: Toast.text
                 color: "#f2f3f5"
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                maximumLineCount: 3
                 width: Math.min(implicitWidth, (root.parent?.width ?? 0) - Theme.dp(132) - (Toast.action.length > 0 ? actText.implicitWidth + Theme.dp(32) : 0))
             }
             Rectangle {

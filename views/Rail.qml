@@ -244,11 +244,18 @@ Item {
             opacity: place.it.missing || place.it.mounted === false ? 0.55 : 1
         }
         Txt {
+            id: placeName
             anchors.left: placeGlyph.right
             anchors.leftMargin: Theme.dp(11)
             anchors.right: tail.left
             anchors.rightMargin: Theme.dp(6)
             y: Math.round(Theme.dp(17) - height / 2)
+            // A name cut short shows whole in a tip.
+            Timer {
+                interval: root.browser.tips?.delay ?? 650
+                running: placeMouse.containsMouse && place.pointerMoved && placeName.truncated
+                onTriggered: root.browser.tips?.show(place, place.it.name, "", true)
+            }
             text: place.it.name
             size: Theme.row
             strong: place.current
@@ -315,7 +322,7 @@ Item {
         MouseArea {
             id: placeMouse
             onPositionChanged: place.pointerMoved = true
-            onExited: place.pointerMoved = false
+            onExited: { place.pointerMoved = false; root.browser.tips?.hide(place) }
             anchors.fill: parent
             anchors.rightMargin: ejectAct.visible || sweep.visible ? Theme.dp(44) : 0
             hoverEnabled: true
@@ -560,7 +567,7 @@ Item {
         id: foot
         anchors.bottom: parent.bottom
         width: parent.width
-        height: Theme.dp(52)
+        height: Theme.dp(footKeys.below ? 66 : 52)
         Rectangle {
             id: settingsPlate
             anchors.fill: parent
@@ -568,9 +575,9 @@ Item {
             radius: Theme.round(10)
             color: settingsMouse.pressed ? Theme.fillPress : settingsMouse.containsMouse ? Theme.fill : "transparent"
             Glyph { id: gear; x: Theme.dp(11); anchors.verticalCenter: parent.verticalCenter; name: "settings"; size: Theme.dp(19); color: Theme.inkNav }
-            Txt { id: footName; anchors.left: gear.right; anchors.leftMargin: Theme.dp(11); anchors.right: footKeys.visible ? footKeys.left : parent.right; anchors.rightMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Settings"); size: Theme.row; color: Theme.inkNav }
-            // The keys show where they fit whole beside the name.
-            Txt { id: footKeys; visible: gear.x + gear.width + footName.implicitWidth + implicitWidth + Theme.dp(33) <= settingsPlate.width; anchors.right: parent.right; anchors.rightMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; text: "Ctrl+,"; size: Theme.caption; color: Theme.ink3 }
+            Txt { id: footName; anchors.left: gear.right; anchors.leftMargin: Theme.dp(11); anchors.right: footKeys.below ? parent.right : footKeys.left; anchors.rightMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: footKeys.below ? -Theme.dp(9) : 0; text: I18n.tr("Settings"); size: Theme.row; color: Theme.inkNav }
+            // The keys go under the name where they do not fit beside it.
+            Txt { id: footKeys; readonly property bool below: gear.x + gear.width + footName.implicitWidth + implicitWidth + Theme.dp(33) > settingsPlate.width; x: below ? footName.x : parent.width - width - Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: below ? Theme.dp(10) : 0; text: "Ctrl+,"; size: Theme.caption; color: Theme.ink3 }
             MouseArea { id: settingsMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.browser.actions.settings() }
         }
     }

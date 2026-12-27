@@ -648,5 +648,21 @@
   "Slideshow": "Слайд-шоу",
   "Whole pictures": "Зображення повністю",
   "Yesterday": "Учора",
-  "Show in groups": "Показувати групами"
+  "Show in groups": "Показувати групами",
+  "Keyboard shortcuts": "Комбінації клавіш",
+  "Tabs and windows": "Вкладки й вікна",
+  "Type a path": "Ввести шлях",
+  "Reload": "Оновити",
+  "Open the menu": "Відкрити меню",
+  "Extend the selection": "Розширити вибір",
+  "Add or remove one": "Додати або прибрати один",
+  "Next tab": "Наступна вкладка",
+  "Previous tab": "Попередня вкладка",
+  "Go to a tab": "Перейти до вкладки",
+  "Larger": "Більше",
+  "Smaller": "Менше",
+  "Usual size": "Звичайний розмір",
+  "Back 10 seconds": "Назад на 10 секунд",
+  "Forward 10 seconds": "Вперед на 10 секунд",
+  "Mute": "Вимкнути звук"
 }

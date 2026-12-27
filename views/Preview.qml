@@ -80,6 +80,9 @@ Item {
         text: I18n.tr("Text"), font: I18n.tr("Fonts"), app: I18n.tr("Apps"), executable: I18n.tr("Programs"),
         disk: I18n.tr("Disk images"), file: I18n.tr("Other files")
     })
+    // As wide as the longest name needs, so none is cut.
+    FontMetrics { id: keyMetrics; font.family: Theme.sans; font.pixelSize: Math.round(Theme.small) }
+    readonly property real keyWidth: (void keyMetrics.font, root.facts).reduce((w, f) => Math.max(w, keyMetrics.advanceWidth(f.key ?? "")), 0) + Theme.dp(2)
     readonly property var facts: {
         const out = []
         const add = (key, value, run, path) => { if (value !== undefined && value !== null && String(value).length > 0) out.push({ key: key, value: String(value), run: run ?? null, path: path === true }) }
@@ -310,7 +313,7 @@ Item {
                         }
                         Txt {
                             visible: !parent.head
-                            width: parent.width * 0.32
+                            width: Math.min(root.keyWidth, parent.width * 0.5)
                             height: Theme.dp(22)
                             text: parent.modelData.key ?? ""
                             color: Theme.ink3
@@ -319,7 +322,7 @@ Item {
                         Txt {
                             id: value
                             visible: !parent.head
-                            x: parent.width * 0.32 + Theme.dp(6)
+                            x: Math.min(root.keyWidth, parent.width * 0.5) + Theme.dp(10)
                             y: Theme.dp(3)
                             width: parent.width - x
                             text: parent.modelData.value ?? ""

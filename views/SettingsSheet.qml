@@ -214,6 +214,7 @@ Sheet {
         Fade { anchors.bottom: parent.bottom; shown: flick.contentY < flick.contentHeight - flick.height - 1 }
     }
     actions: [
+        Pill { text: I18n.tr("Keyboard shortcuts"); onClicked: { root.close(); root.browser.actions.shortcuts() } },
         Pill { text: I18n.tr("Done"); kind: "solid"; onClicked: root.close() }
     ]
 }

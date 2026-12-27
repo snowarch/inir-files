@@ -73,7 +73,12 @@ FloatingWindow {
     readonly property bool narrow: stageItem.width < Theme.dp(root.searchingHere ? 920 : 740)
     readonly property bool railDocked: !root.narrow && Prefs.get("rail") === true
     property bool railOpen: false
-    property real railWidth: Math.max(Theme.dp(170), Math.min(Theme.dp(340), Number(Prefs.recall("railWidth", Theme.dp(228))) || Theme.dp(228)))
+    property real railWanted: Number(Prefs.recall("railWidth", Theme.dp(228))) || Theme.dp(228)
+    // Never narrower than the names of the usual places in this language.
+    property FontMetrics railType: FontMetrics { font.family: Theme.sans; font.pixelSize: Math.round(Theme.row); font.weight: Theme.bold }
+    readonly property real railLeast: Math.min(Theme.dp(260), (void root.railType.font, [I18n.tr("Start"), I18n.tr("Home"), I18n.tr("Recent"), I18n.tr("Trash"), I18n.tr("Desktop"), I18n.tr("Documents"), I18n.tr("Downloads"), I18n.tr("Music"), I18n.tr("Pictures"), I18n.tr("Videos"), I18n.tr("Computer"), I18n.tr("Settings")])
+        .reduce((w, name) => Math.max(w, Math.ceil(root.railType.advanceWidth(name)) + Theme.dp(Theme.boxed ? 94 : 76)), Theme.dp(170)))
+    readonly property real railWidth: Math.max(root.railLeast, Math.min(Theme.dp(340), root.railWanted))
     readonly property bool asideRoom: stageItem.width - (root.railDocked ? root.railWidth : 0) - Theme.dp(root.searchingHere ? 300 : 240) >= Theme.dp(root.searchingHere ? 620 : 420)
     onNarrowChanged: root.railOpen = false
     function toggleRail(): void {
@@ -606,10 +611,10 @@ FloatingWindow {
                 if (!pressed) return
                 const dx = mapToItem(null, mouse.x, 0).x - startX
                 const maxW = Math.min(Theme.dp(360), Math.max(Theme.dp(190), stageItem.width * 0.36))
-                root.railWidth = Math.round(Math.max(Theme.dp(170), Math.min(maxW, startW + dx)))
+                root.railWanted = Math.round(Math.max(root.railLeast, Math.min(maxW, startW + dx)))
             }
             onReleased: Prefs.remember("railWidth", Math.round(root.railWidth))
-            onDoubleClicked: { root.railWidth = Theme.dp(228); Prefs.remember("railWidth", Math.round(root.railWidth)) }
+            onDoubleClicked: { root.railWanted = Theme.dp(228); Prefs.remember("railWidth", Math.round(root.railWidth)) }
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: Theme.dp(16)
@@ -714,6 +719,7 @@ FloatingWindow {
     Key { sequence: "Ctrl+/"; onActivated: if (root.pane) root.pane.openFilter() }
     Key { sequences: ["Ctrl+K", "Ctrl+P"]; always: true; onActivated: paletteItem.open("") }
     Key { sequence: "Ctrl+Shift+U"; always: true; onActivated: root.actions.analyzeSpace(root.pane) }
+    Key { sequences: ["F1", "Ctrl+?"]; always: true; onActivated: root.actions.shortcuts() }
     Key { sequence: "Ctrl+,"; always: true; onActivated: root.actions.settings() }
     Key { sequence: "Ctrl+Q"; always: true; onActivated: root.closeWindow() }
 }

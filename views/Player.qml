@@ -86,6 +86,8 @@ Item {
         opacity: !root.video || !root.playing || root.awake || barHover.hovered ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
         HoverHandler { id: barHover }
+        // In a narrow bar the length goes under the time.
+        readonly property bool stacked: bar.width < Theme.dp(230)
         readonly property color ink: root.video ? "#f4f5f7" : Theme.ink
         readonly property color ink2: root.video ? Qt.rgba(1, 1, 1, 0.7) : Theme.ink2
 
@@ -103,16 +105,17 @@ Item {
             anchors.left: playAct.right
             anchors.leftMargin: Theme.dp(4)
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: bar.stacked ? -Theme.dp(8) : 0
             text: root.clock(root.position)
-            size: Theme.small
+            size: bar.stacked ? Theme.caption : Theme.small
             color: bar.ink2
             font.features: { "tnum": 1 }
         }
         Item {
             id: track
             anchors.left: now.right
-            anchors.leftMargin: Theme.dp(10)
-            anchors.right: total.left
+            anchors.leftMargin: Theme.dp(10) + (bar.stacked ? Math.max(0, total.width - now.width) : 0)
+            anchors.right: bar.stacked ? muteAct.left : total.left
             anchors.rightMargin: Theme.dp(10)
             anchors.verticalCenter: parent.verticalCenter
             height: Theme.dp(20)
@@ -140,11 +143,11 @@ Item {
         }
         Txt {
             id: total
-            anchors.right: muteAct.left
-            anchors.rightMargin: Theme.dp(2)
+            x: bar.stacked ? now.x : muteAct.x - Theme.dp(2) - width
             anchors.verticalCenter: parent.verticalCenter
-            text: bar.width < Theme.dp(230) ? "" : root.clock(root.duration)
-            size: Theme.small
+            anchors.verticalCenterOffset: bar.stacked ? Theme.dp(8) : 0
+            text: root.clock(root.duration)
+            size: bar.stacked ? Theme.caption : Theme.small
             color: bar.ink2
             font.features: { "tnum": 1 }
         }

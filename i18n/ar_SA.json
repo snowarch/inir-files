@@ -648,5 +648,21 @@
   "Slideshow": "عرض شرائح",
   "Whole pictures": "الصور كاملة",
   "Yesterday": "أمس",
-  "Show in groups": "عرض في مجموعات"
+  "Show in groups": "عرض في مجموعات",
+  "Keyboard shortcuts": "اختصارات لوحة المفاتيح",
+  "Tabs and windows": "علامات التبويب والنوافذ",
+  "Type a path": "اكتب مسارًا",
+  "Reload": "إعادة التحميل",
+  "Open the menu": "فتح القائمة",
+  "Extend the selection": "توسيع التحديد",
+  "Add or remove one": "إضافة عنصر أو إزالته",
+  "Next tab": "علامة التبويب التالية",
+  "Previous tab": "علامة التبويب السابقة",
+  "Go to a tab": "الانتقال إلى علامة تبويب",
+  "Larger": "أكبر",
+  "Smaller": "أصغر",
+  "Usual size": "الحجم المعتاد",
+  "Back 10 seconds": "الرجوع 10 ثوانٍ",
+  "Forward 10 seconds": "التقدم 10 ثوانٍ",
+  "Mute": "كتم الصوت"
 }

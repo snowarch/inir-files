@@ -119,6 +119,7 @@ var all = {
     side_navigation: "◧",
     skip_next: "»",
     skip_previous: "«",
+    keyboard: "^",
     slideshow: "▷",
     smartphone: "▮",
     sort: "↕",

@@ -648,5 +648,21 @@
   "Slideshow": "Diaporama",
   "Whole pictures": "Images entières",
   "Yesterday": "Hier",
-  "Show in groups": "Afficher par groupes"
+  "Show in groups": "Afficher par groupes",
+  "Keyboard shortcuts": "Raccourcis clavier",
+  "Tabs and windows": "Onglets et fenêtres",
+  "Type a path": "Saisir un chemin",
+  "Reload": "Actualiser",
+  "Open the menu": "Ouvrir le menu",
+  "Extend the selection": "Étendre la sélection",
+  "Add or remove one": "Ajouter ou retirer un élément",
+  "Next tab": "Onglet suivant",
+  "Previous tab": "Onglet précédent",
+  "Go to a tab": "Aller à un onglet",
+  "Larger": "Plus grand",
+  "Smaller": "Plus petit",
+  "Usual size": "Taille habituelle",
+  "Back 10 seconds": "Reculer de 10 secondes",
+  "Forward 10 seconds": "Avancer de 10 secondes",
+  "Mute": "Couper le son"
 }

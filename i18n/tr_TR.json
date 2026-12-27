@@ -648,5 +648,21 @@
   "Slideshow": "Slayt gösterisi",
   "Whole pictures": "Resimlerin tamamı",
   "Yesterday": "Dün",
-  "Show in groups": "Gruplar halinde göster"
+  "Show in groups": "Gruplar halinde göster",
+  "Keyboard shortcuts": "Klavye kısayolları",
+  "Tabs and windows": "Sekmeler ve pencereler",
+  "Type a path": "Yol yaz",
+  "Reload": "Yenile",
+  "Open the menu": "Menüyü aç",
+  "Extend the selection": "Seçimi genişlet",
+  "Add or remove one": "Birini ekle veya çıkar",
+  "Next tab": "Sonraki sekme",
+  "Previous tab": "Önceki sekme",
+  "Go to a tab": "Bir sekmeye git",
+  "Larger": "Daha büyük",
+  "Smaller": "Daha küçük",
+  "Usual size": "Olağan boyut",
+  "Back 10 seconds": "10 saniye geri",
+  "Forward 10 seconds": "10 saniye ileri",
+  "Mute": "Sesi kapat"
 }

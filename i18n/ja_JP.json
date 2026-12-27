@@ -648,5 +648,21 @@
   "Slideshow": "スライドショー",
   "Whole pictures": "画像全体を表示",
   "Yesterday": "昨日",
-  "Show in groups": "グループで表示"
+  "Show in groups": "グループで表示",
+  "Keyboard shortcuts": "キーボードショートカット",
+  "Tabs and windows": "タブとウィンドウ",
+  "Type a path": "パスを入力",
+  "Reload": "再読み込み",
+  "Open the menu": "メニューを開く",
+  "Extend the selection": "選択範囲を広げる",
+  "Add or remove one": "1つ追加または解除",
+  "Next tab": "次のタブ",
+  "Previous tab": "前のタブ",
+  "Go to a tab": "タブへ移動",
+  "Larger": "大きく",
+  "Smaller": "小さく",
+  "Usual size": "通常のサイズ",
+  "Back 10 seconds": "10秒戻る",
+  "Forward 10 seconds": "10秒進む",
+  "Mute": "ミュート"
 }

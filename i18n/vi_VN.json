@@ -648,5 +648,21 @@
   "Slideshow": "Trình chiếu",
   "Whole pictures": "Ảnh nguyên vẹn",
   "Yesterday": "Hôm qua",
-  "Show in groups": "Hiện theo nhóm"
+  "Show in groups": "Hiện theo nhóm",
+  "Keyboard shortcuts": "Phím tắt",
+  "Tabs and windows": "Tab và cửa sổ",
+  "Type a path": "Nhập đường dẫn",
+  "Reload": "Tải lại",
+  "Open the menu": "Mở menu",
+  "Extend the selection": "Mở rộng vùng chọn",
+  "Add or remove one": "Thêm hoặc bỏ một mục",
+  "Next tab": "Tab tiếp theo",
+  "Previous tab": "Tab trước",
+  "Go to a tab": "Đi tới một tab",
+  "Larger": "Lớn hơn",
+  "Smaller": "Nhỏ hơn",
+  "Usual size": "Kích thước thường",
+  "Back 10 seconds": "Lùi 10 giây",
+  "Forward 10 seconds": "Tiến 10 giây",
+  "Mute": "Tắt tiếng"
 }

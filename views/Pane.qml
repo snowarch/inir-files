@@ -587,7 +587,9 @@ FocusScope {
         sourceComponent: Item {
             id: fBar
             width: Math.min(root.width - Theme.dp(32), Theme.dp(340) + fKinds.width)
-            height: Theme.dp(40)
+            // Where the kinds do not fit beside the field they go under it.
+            readonly property bool stacked: root.width < Theme.dp(230 + fKinds.shown.length * 28)
+            height: Theme.dp(fBar.stacked && fKinds.shown.length > 0 ? 74 : 40)
             function focusInput(): void { fInput.forceActiveFocus(); fInput.selectAll() }
             function pick(last: bool): void {
                 if (!folder.count) return
@@ -604,14 +606,14 @@ FocusScope {
             Rectangle {
                 id: fPlate
                 anchors.fill: parent
-                radius: Theme.pill(height)
+                radius: Theme.pill(Theme.dp(40))
                 color: Theme.raised
                 border.width: 1
                 border.color: Theme.line
                 Glyph {
                     id: fGlyph
                     x: Theme.dp(14)
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: (Theme.dp(40) - height) / 2
                     name: "filter_list"
                     size: Theme.dp(17)
                     color: Theme.accentInk
@@ -622,7 +624,7 @@ FocusScope {
                     anchors.leftMargin: Theme.dp(8)
                     anchors.right: fCount.left
                     anchors.rightMargin: Theme.dp(8)
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: (Theme.dp(40) - height) / 2
                     color: Theme.ink
                     selectionColor: Theme.alpha(Theme.accent, 0.45)
                     selectedTextColor: Theme.ink
@@ -651,9 +653,9 @@ FocusScope {
                 }
                 Txt {
                     id: fCount
-                    anchors.right: fKinds.left
+                    anchors.right: fBar.stacked ? fClose.left : fKinds.left
                     anchors.rightMargin: Theme.dp(6)
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: (Theme.dp(40) - height) / 2
                     text: folder.narrowed ? (folder.all.length + "/" + folder.rawAll.length) : ""
                     size: Theme.caption
                     color: Theme.ink3
@@ -662,8 +664,9 @@ FocusScope {
                 // The kinds this place has, when it has more than one.
                 Row {
                     id: fKinds
-                    anchors.right: fClose.left
-                    anchors.verticalCenter: parent.verticalCenter
+                    x: fBar.stacked ? Theme.dp(10) : fClose.x - width
+                    y: fBar.stacked ? Theme.dp(40) : (Theme.dp(40) - height) / 2
+                    readonly property var shown: fKinds.all.length > 1 || folder.kindOnly ? fKinds.all : []
                     readonly property var all: [
                         { kind: "image", glyph: "image", name: I18n.tr("Images") },
                         { kind: "video", glyph: "movie", name: I18n.tr("Videos") },
@@ -671,7 +674,7 @@ FocusScope {
                         { kind: "document", glyph: "description", name: I18n.tr("Documents") }
                     ].filter(k => folder.rawAll.some(e => folder.isKind(e, k.kind)))
                     Repeater {
-                        model: (fKinds.all.length > 1 || folder.kindOnly) && root.width >= Theme.dp(230 + fKinds.all.length * 28) ? fKinds.all : []
+                        model: fKinds.shown
                         Act {
                             required property var modelData
                             size: Theme.dp(28)
@@ -687,7 +690,7 @@ FocusScope {
                     id: fClose
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.dp(6)
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: (Theme.dp(40) - height) / 2
                     size: Theme.dp(26)
                     glyphSize: Theme.dp(15)
                     glyph: "close"

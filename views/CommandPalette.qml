@@ -175,6 +175,7 @@ Item {
         cmd(I18n.tr("LocalSend"), "wifi_tethering", "", () => b.actions.openLocalSend([]))
         cmd(I18n.tr("Connect to server…"), "add_link", "", () => b.actions.connect("", false))
         cmd(Theme.light ? I18n.tr("Dark") : I18n.tr("Light"), Theme.light ? "dark_mode" : "light_mode", "", () => Prefs.set("scheme", Theme.light ? "dark" : "light"))
+        cmd(I18n.tr("Keyboard shortcuts"), "keyboard", "F1", () => b.actions.shortcuts())
         cmd(I18n.tr("Settings"), "settings", "Ctrl+,", () => b.actions.settings())
         return out
     }
@@ -449,17 +450,15 @@ Item {
                 id: footBar
                 anchors.bottom: parent.bottom
                 width: parent.width
-                height: Theme.dp(32)
+                height: hints.implicitHeight + Theme.dp(16)
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
-                // The ones that do not fit go to a second line, which does not show.
                 Flow {
+                    id: hints
                     x: Theme.dp(14)
                     width: parent.width - Theme.dp(28)
-                    height: enterKey.implicitHeight
-                    clip: true
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.dp(14)
-                    Txt { id: enterKey; text: "Enter · " + I18n.tr("Open"); size: Theme.caption; color: Theme.ink3 }
+                    Txt { text: "Enter · " + I18n.tr("Open"); size: Theme.caption; color: Theme.ink3 }
                     Txt { text: "Ctrl+Enter · " + I18n.tr("New tab"); size: Theme.caption; color: Theme.ink3 }
                     Txt { text: "Alt+Enter · " + I18n.tr("New window"); size: Theme.caption; color: Theme.ink3 }
                 }

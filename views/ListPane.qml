@@ -57,6 +57,12 @@ Item {
         const least = Theme.dp(root.compact ? 180 : 220)
         const room = () => list.width - rest.reduce((a, c) => a + c.width, 0) - Theme.dp(12)
         while (rest.length > 1 && room() < least) rest.pop()
+        // Two columns with less room than that share it: nothing runs past the edge.
+        if (rest.length === 1 && room() < least) {
+            const total = list.width - Theme.dp(12)
+            rest[0].width = Math.min(rest[0].width, Math.max(Theme.dp(124), total * 0.42))
+            return [{ key: "name", width: Math.max(Theme.dp(110), total - rest[0].width) }].concat(rest)
+        }
         return [{ key: "name", width: Math.max(least, room()) }].concat(rest)
     }
     readonly property real contentWidth: root.columns.reduce((a, c) => a + c.width, 0) + Theme.dp(root.folder.mode === "search" ? 16 : 12)

@@ -399,6 +399,7 @@ Item {
     function propertiesOf(paths: var): void { if (paths.length > 0) root.sheet(propertiesSheet, { paths: paths }) }
     function properties(pane: var): void { root.propertiesOf(root.chosenOrHere(pane)) }
     function settings(): void { root.sheet(settingsSheet, { browser: root.browser }) }
+    function shortcuts(): void { root.sheet(shortcutsSheet, {}) }
     function undo(): void { if (Undo.can) Undo.undo(root.browser) }
     function redo(): void { if (Undo.canRedo) Undo.redo(root.browser) }
     // One connection at a time: a second click on a server while the first waits does nothing.
@@ -572,6 +573,7 @@ Item {
             { separator: true },
             { text: Undo.can ? Undo.label : I18n.tr("Undo"), glyph: "undo", keys: "Ctrl+Z", enabled: Undo.can, run: () => root.undo() },
             { text: Undo.canRedo ? Undo.redoLabel : I18n.tr("Redo"), glyph: "redo", keys: "Ctrl+Shift+Z", enabled: Undo.canRedo, run: () => root.redo() },
+            { text: I18n.tr("Keyboard shortcuts"), glyph: "keyboard", keys: "F1", run: () => root.shortcuts() },
             { text: I18n.tr("Settings"), glyph: "settings", keys: "Ctrl+,", run: () => root.settings() }
         ])
     }
@@ -807,4 +809,5 @@ Item {
     Component { id: localSendSheet; LocalSendSheet { browser: root.browser } }
     Component { id: localSendOfferSheet; LocalSendOfferSheet { browser: root.browser } }
     Component { id: settingsSheet; SettingsSheet {} }
+    Component { id: shortcutsSheet; ShortcutsSheet {} }
 }

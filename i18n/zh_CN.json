@@ -648,5 +648,21 @@
   "Slideshow": "幻灯片放映",
   "Whole pictures": "完整图片",
   "Yesterday": "昨天",
-  "Show in groups": "分组显示"
+  "Show in groups": "分组显示",
+  "Keyboard shortcuts": "键盘快捷键",
+  "Tabs and windows": "标签页和窗口",
+  "Type a path": "输入路径",
+  "Reload": "重新加载",
+  "Open the menu": "打开菜单",
+  "Extend the selection": "扩展选择",
+  "Add or remove one": "添加或移除一项",
+  "Next tab": "下一个标签页",
+  "Previous tab": "上一个标签页",
+  "Go to a tab": "转到标签页",
+  "Larger": "放大",
+  "Smaller": "缩小",
+  "Usual size": "默认大小",
+  "Back 10 seconds": "后退 10 秒",
+  "Forward 10 seconds": "前进 10 秒",
+  "Mute": "静音"
 }

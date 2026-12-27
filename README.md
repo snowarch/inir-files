@@ -140,6 +140,7 @@ Use Up/Down to select a result, Enter to open it, Ctrl+Enter to open its folder 
 | `F2` / `Ctrl+S` | Inline rename (single) or batch rename sheet (multi); select by pattern |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Multi-step Undo / Redo for copy, move, rename, new item, trash |
 | `F9` / `Ctrl+I` / `Ctrl+,` | Toggle Places sidebar, Preview aside, Settings |
+| `F1` / `Ctrl+?` | Every shortcut, with a search |
 
 ## Limitations
 

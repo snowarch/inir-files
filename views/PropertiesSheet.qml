@@ -72,6 +72,9 @@ Sheet {
         if (root.one && !root.isDir) t.push({ value: "sum", text: I18n.tr("Checksum") })
         return t
     }
+    // As wide as the longest name needs, so none is cut.
+    FontMetrics { id: keyMetrics; font.family: Theme.sans; font.pixelSize: Math.round(Theme.small) }
+    readonly property real keyWidth: (void keyMetrics.font, root.facts).reduce((w, f) => Math.max(w, keyMetrics.advanceWidth(f.key ?? "")), 0) + Theme.dp(2)
     readonly property var facts: {
         const out = []
         const add = (key, value, run) => { if (value !== undefined && value !== null && String(value).length > 0) out.push({ key: key, value: String(value), run: run ?? null }) }
@@ -139,10 +142,10 @@ Sheet {
                 required property var modelData
                 width: parent.width
                 height: Math.max(Theme.dp(26), value.implicitHeight + Theme.dp(6))
-                Txt { width: parent.width * 0.3; height: Theme.dp(26); text: parent.modelData.key; color: Theme.ink3; size: Theme.small }
+                Txt { width: Math.min(root.keyWidth, parent.width * 0.5); height: Theme.dp(26); text: parent.modelData.key; color: Theme.ink3; size: Theme.small }
                 Txt {
                     id: value
-                    x: parent.width * 0.3 + Theme.dp(8)
+                    x: Math.min(root.keyWidth, parent.width * 0.5) + Theme.dp(14)
                     y: Theme.dp(5)
                     width: parent.width - x
                     text: parent.modelData.value

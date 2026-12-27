@@ -9,7 +9,7 @@ Item {
     required property var browser
     readonly property var pane: root.browser.activePane
     readonly property var folder: root.pane ? root.pane.folder : null
-    implicitHeight: Theme.dp(36)
+    implicitHeight: Theme.dp(root.folded ? 62 : 36)
 
     readonly property string summary: {
         const f = root.folder
@@ -42,9 +42,8 @@ Item {
 
     Rectangle { width: parent.width; height: 1; color: Theme.line }
 
-    // What the line has left once the words, the song and the jobs have theirs: the zoom comes first, then the disk.
-    readonly property real spare: root.width - Theme.dp(40) - Math.min(words.implicitWidth, Theme.dp(170)) - (song.shown ? song.width + Theme.dp(12) : 0) - (jobs.visible ? jobs.width + Theme.dp(12) : 0)
-    readonly property real spaceWidth: freeWords.implicitWidth + Theme.dp(63)
+    readonly property real toolsWidth: (disk.visible ? disk.width : 0) + (disk.visible && zoom.visible ? Theme.dp(12) : 0) + (zoom.visible ? zoom.width : 0)
+    readonly property bool folded: root.toolsWidth > 0 && root.width - Theme.dp(52) - Theme.dp(150) - (song.shown ? song.width + Theme.dp(12) : 0) - (jobs.visible ? jobs.width + Theme.dp(12) : 0) < root.toolsWidth
 
     Txt {
         id: words
@@ -52,7 +51,7 @@ Item {
         anchors.leftMargin: Theme.dp(16)
         anchors.right: right.left
         anchors.rightMargin: Theme.dp(12)
-        anchors.verticalCenter: parent.verticalCenter
+        y: (Theme.dp(36) - height) / 2
         text: root.summary
         size: Theme.small
         color: Theme.ink2
@@ -61,9 +60,9 @@ Item {
 
     Row {
         id: right
-        anchors.right: parent.right
+        anchors.right: root.folded || root.toolsWidth === 0 ? parent.right : tools.left
         anchors.rightMargin: Theme.dp(12)
-        anchors.verticalCenter: parent.verticalCenter
+        y: (Theme.dp(36) - height) / 2
         spacing: Theme.dp(12)
 
         Act {
@@ -91,8 +90,20 @@ Item {
             room: Math.max(Theme.dp(60), root.width - Theme.dp(180) - (song.shown ? song.width + Theme.dp(12) : 0))
             anchors.verticalCenter: parent.verticalCenter
         }
+    }
+
+    // The disk and the zoom: on the line, or on one of their own under it.
+    Item {
+        id: tools
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.dp(12)
+        y: root.folded ? Theme.dp(32) : (root.height - height) / 2
+        width: root.folded ? root.width - Theme.dp(28) : root.toolsWidth
+        height: Theme.dp(24)
         Row {
-            visible: root.folder && root.folder.space.total > 0 && root.folder.mode === "folder" && root.spare >= root.spaceWidth + Theme.dp(122)
+            id: disk
+            visible: !!root.folder && root.folder.space.total > 0 && root.folder.mode === "folder"
+            anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.dp(7)
             Meter {
@@ -111,7 +122,8 @@ Item {
         // The size of what is shown: pictures in the grid, rows in the list.
         Item {
             id: zoom
-            visible: !!root.pane && (!root.folder || root.folder.mode !== "start") && root.spare >= Theme.dp(122)
+            visible: !!root.pane && (!root.folder || root.folder.mode !== "start")
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.dp(110)
             height: Theme.dp(24)
