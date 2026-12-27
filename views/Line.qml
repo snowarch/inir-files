@@ -106,7 +106,8 @@ Item {
             height: parent.height
             Loader {
                 id: icon
-                x: Theme.dp(10) + root.step * (root.depth + 1)
+                // However deep, the name keeps some room.
+                x: Theme.dp(10) + Math.min(root.step * (root.depth + 1), Math.max(root.step, root.nameWidth - root.iconSize - Theme.dp(120)))
                 y: Math.round((parent.height - height) / 2)
                 width: root.iconSize
                 height: width

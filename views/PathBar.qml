@@ -67,10 +67,11 @@ Inset {
     readonly property var fold: {
         const n = root.crumbs.length
         const none = { steps: 0, tight: false }
-        if (n < 3) return none
+        if (n < 2) return none
         const w = root.crumbs.map((c, i) => root.stepWidth(i))
         let total = w.reduce((a, b) => a + b, 0)
         if (total <= flick.width) return none
+        if (n === 2) return { steps: 0, tight: true }
         let k = 0
         total += Theme.dp(48)
         while (k < n - 2 && total > flick.width) { k++; total -= w[k] }
@@ -230,7 +231,7 @@ Inset {
                                 color: crumb.last ? Theme.ink : Theme.ink2
                                 elide: Text.ElideMiddle
                                 // The last step never runs past the bar: it gives up its middle first.
-                                width: Math.min(implicitWidth, Theme.dp(220), crumb.last ? Math.max(Theme.dp(40), flick.width - Theme.dp(crumb.modelData.glyph.length > 0 ? 54 : 32)) : Theme.dp(220))
+                                width: Math.min(implicitWidth, Theme.dp(220), crumb.last ? Math.max(Theme.dp(40), flick.width - Theme.dp(crumb.modelData.glyph.length > 0 ? 54 : 32) - (root.tight ? Theme.dp(32) : 0)) : Theme.dp(220))
                             }
                         }
                         MouseArea {
@@ -283,7 +284,7 @@ Inset {
                     Rectangle {
                         id: morePlate
                         property bool pointerMoved: false
-                        visible: crumb.index === 0 && root.folded > 0
+                        visible: crumb.index === 0 && (root.folded > 0 || root.tight)
                         anchors.verticalCenter: parent.verticalCenter
                         height: Theme.dp(28)
                         width: Theme.dp(32)

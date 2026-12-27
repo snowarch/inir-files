@@ -122,6 +122,7 @@ Sheet {
     }
     Segments {
         visible: root.tabs.length > 1
+        room: root.room
         options: root.tabs
         value: root.tab
         onChosen: value => root.tab = value
@@ -147,7 +148,7 @@ Sheet {
                     text: parent.modelData.value
                     size: Theme.small
                     color: parent.modelData.run ? Theme.accentInk : Theme.ink
-                    wrapMode: Text.WrapAnywhere
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     elide: Text.ElideNone
                     verticalAlignment: Text.AlignTop
                     font.underline: !!parent.modelData.run && linkMouse.containsMouse
@@ -168,15 +169,18 @@ Sheet {
     // ---- access
     Column {
         visible: root.tab === "access"
+        id: access
+        readonly property real nameWidth: Math.min(Theme.dp(92), width * 0.3)
+        readonly property real cellWidth: Math.min(Theme.dp(96), (width - nameWidth - Theme.dp(54)) / 3)
         width: parent.width
         spacing: Theme.dp(10)
-        Txt { text: I18n.tr("Owner: %1 · Group: %2", root.info.owner ?? "", root.info.group ?? ""); color: Theme.ink2; size: Theme.small }
+        Txt { width: parent.width; text: I18n.tr("Owner: %1 · Group: %2", root.info.owner ?? "", root.info.group ?? ""); color: Theme.ink2; size: Theme.small }
         Row {
             spacing: Theme.dp(18)
-            Item { width: Theme.dp(70); height: 1 }
+            Item { width: access.nameWidth; height: 1 }
             Repeater {
                 model: [I18n.tr("Read"), I18n.tr("Change"), root.isDir ? I18n.tr("Enter") : I18n.tr("Run")]
-                Caption { required property string modelData; width: Theme.dp(96); text: modelData }
+                Caption { required property string modelData; width: access.cellWidth; text: modelData }
             }
         }
         Column {
@@ -188,13 +192,13 @@ Sheet {
                     required property string modelData
                     required property int index
                     spacing: Theme.dp(18)
-                    Txt { width: Theme.dp(70); height: Theme.dp(26); text: permRow.modelData; size: Theme.small }
+                    Txt { width: access.nameWidth; height: Theme.dp(26); text: permRow.modelData; size: Theme.small }
                     Repeater {
                         model: 3
                         Check {
                             required property int index
                             readonly property int bit: (4 >> index) << (3 * (2 - permRow.index))
-                            width: Theme.dp(96)
+                            width: access.cellWidth
                             checked: ((root.info.mode ?? 0) & bit) !== 0
                             onToggled: root.chmod(bit)
                         }
@@ -223,7 +227,7 @@ Sheet {
                 Rectangle { anchors.fill: parent; radius: Theme.radius; color: appRow.on ? Theme.plate : appMouse.containsMouse ? Theme.fill : "transparent" }
                 Image { id: appIcon; x: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; width: Theme.dp(24); height: width; sourceSize: Qt.size(width * 2, height * 2); source: appRow.iconUrl; visible: status === Image.Ready }
                 Glyph { anchors.centerIn: appIcon; visible: !appIcon.visible; name: "apps"; size: Theme.dp(20); color: Theme.ink3 }
-                Txt { anchors.left: appIcon.right; anchors.leftMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; text: appRow.modelData.name; strong: appRow.on; color: appRow.on ? Theme.plateInk : Theme.ink }
+                Txt { anchors.left: appIcon.right; anchors.leftMargin: Theme.dp(10); anchors.right: parent.right; anchors.rightMargin: Theme.dp(36); anchors.verticalCenter: parent.verticalCenter; text: appRow.modelData.name; strong: appRow.on; color: appRow.on ? Theme.plateInk : Theme.ink }
                 Glyph { visible: appRow.on; anchors.right: parent.right; anchors.rightMargin: Theme.dp(12); anchors.verticalCenter: parent.verticalCenter; name: "check"; size: Theme.dp(18); color: Theme.accentInk }
                 MouseArea {
                     id: appMouse
@@ -240,14 +244,14 @@ Sheet {
         visible: root.tab === "sum"
         width: parent.width
         spacing: Theme.dp(10)
-        Row {
-            spacing: Theme.dp(8)
+        Buttons {
             Segments {
+                room: root.room
                 options: [{ value: "md5", text: "MD5" }, { value: "sha256", text: "SHA-256" }, { value: "sha512", text: "SHA-512" }]
                 value: root.algo
                 onChosen: value => root.checksum(value)
             }
-            Pill { compact: true; text: I18n.tr("Work it out"); visible: !root.sum; onClicked: root.checksum(root.algo); anchors.verticalCenter: parent.verticalCenter }
+            Pill { compact: true; text: I18n.tr("Work it out"); visible: !root.sum; onClicked: root.checksum(root.algo) }
         }
         Meter { visible: !!root.sum && !root.sum.value && !root.sum.error; width: parent.width; value: root.sum ? root.sum.progress ?? 0 : 0 }
         Inset {
@@ -272,7 +276,7 @@ Sheet {
             }
             Act { anchors.right: parent.right; anchors.rightMargin: Theme.dp(4); anchors.verticalCenter: parent.verticalCenter; size: Theme.dp(30); glyphSize: Theme.dp(16); glyph: "content_copy"; tip: I18n.tr("Copy"); onClicked: root.browser.actions.copyText(sumText.text) }
         }
-        Txt { visible: !!root.sum && !!root.sum.error; text: root.sum && root.sum.error ? Errors.text(root.sum.error) : ""; color: Theme.danger; size: Theme.small }
+        Txt { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; visible: !!root.sum && !!root.sum.error; text: root.sum && root.sum.error ? Errors.text(root.sum.error) : ""; color: Theme.danger; size: Theme.small }
         Row {
             visible: !!root.sum && !!root.sum.value
             width: parent.width

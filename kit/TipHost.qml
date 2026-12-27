@@ -38,7 +38,7 @@ Item {
         id: tip
         property bool shown: false
         width: row.implicitWidth + Theme.dp(20)
-        height: Theme.dp(30)
+        height: Math.max(Theme.dp(30), row.implicitHeight + Theme.dp(12))
         x: Math.round(root.beside ? Math.min(root.width - width - Theme.dp(6), root.at.x)
             : Math.max(Theme.dp(6), Math.min(root.width - width - Theme.dp(6), root.at.x - width / 2)))
         y: Math.round(root.beside ? root.at.y - height / 2 : root.at.y + height > root.height - Theme.dp(6) ? root.above - height : root.at.y)
@@ -56,8 +56,8 @@ Item {
             id: row
             anchors.centerIn: parent
             spacing: Theme.dp(8)
-            Txt { text: root.text; size: Theme.body; color: Theme.light ? "#f2f3f5" : Theme.ink }
-            Txt { visible: root.keys.length > 0; text: root.keys; size: Theme.small; color: Theme.light ? Qt.rgba(1, 1, 1, 0.62) : Theme.ink2 }
+            Txt { text: root.text; width: Math.min(implicitWidth, root.width - Theme.dp(40) - (tipKeys.visible ? tipKeys.implicitWidth + Theme.dp(8) : 0)); wrapMode: Text.WrapAtWordBoundaryOrAnywhere; elide: Text.ElideNone; size: Theme.body; color: Theme.light ? "#f2f3f5" : Theme.ink }
+            Txt { id: tipKeys; visible: root.keys.length > 0; text: root.keys; size: Theme.small; color: Theme.light ? Qt.rgba(1, 1, 1, 0.62) : Theme.ink2 }
         }
     }
 }

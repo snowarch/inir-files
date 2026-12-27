@@ -52,6 +52,7 @@ Sheet {
         Field { id: widthField; width: Theme.dp(90); placeholder: I18n.tr("Original"); onAccepted: root.make() }
     }
     Check {
+        width: Math.min(implicitWidth, root.room)
         visible: root.canReplace
         text: I18n.tr("Move original to trash after conversion")
         checked: root.replaceOriginal

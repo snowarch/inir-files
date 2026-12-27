@@ -16,6 +16,8 @@ Item {
     readonly property bool searchTight: root.searchOpen && root.width < Theme.dp(620)
     // Under this the path would have no room left: sorting and a new tab wait in More.
     readonly property bool cramped: root.width < Theme.dp(520)
+    // Tighter still, beside the preview: the view waits there too, and the path keeps the place's name whole.
+    readonly property bool tightest: root.width < Theme.dp(460) && !root.searchOpen
     readonly property var viewOrder: ["grid", "list", "columns", "gallery"]
     function viewGlyph(mode: string): string {
         return ({ grid: "grid_view", list: "view_list", columns: "view_column", gallery: "photo_library" })[mode] ?? "grid_view"
@@ -276,7 +278,7 @@ Item {
         }
         Act {
             id: viewAct
-            visible: !root.searchTight && (root.compact || root.folder?.mode === "search") && (!root.folder || root.folder.mode !== "start")
+            visible: !root.searchTight && !root.tightest && (root.compact || root.folder?.mode === "search") && (!root.folder || root.folder.mode !== "start")
             anchors.verticalCenter: parent.verticalCenter
             glyph: root.viewGlyph(root.pane ? root.pane.displayMode : "grid")
             tip: I18n.tr("View")

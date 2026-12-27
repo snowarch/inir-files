@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Controls.Basic as QQC
 import qs.services
 
 // Menus inside the window: a card at the pointer, a submenu beside its row, keys to walk them.
@@ -71,6 +72,7 @@ FocusScope {
             if (root.selectable(l.entries[i])) break
         }
         root.setCurrent(level, i)
+        cards.itemAt(level).show(i)
     }
 
     Keys.onPressed: event => {
@@ -112,7 +114,7 @@ FocusScope {
             onLevelChanged: if (card.level.entries !== card.entries) {
                 const was = card.entries.length > 0
                 card.entries = card.level.entries
-                if (!was && card.entries.length > 0) appear.restart()
+                if (!was && card.entries.length > 0) { flick.contentY = 0; appear.restart() }
             }
             visible: card.entries.length > 0
             readonly property bool anyGlyph: card.entries.some(e => e.glyph || e.icon || e.checked !== undefined)
@@ -126,8 +128,9 @@ FocusScope {
                 return w + Theme.dp(card.anyGlyph ? 70 : 46)
             }
             // Wide enough for a long name, up to half the window; what is longer still loses its middle, not its end.
-            width: Math.max(Theme.dp(190), Math.min(Math.max(Theme.dp(380), Math.min(Theme.dp(560), root.width / 2)), card.need))
-            height: col.implicitHeight + Theme.dp(12)
+            width: Math.min(root.width - Theme.dp(12), Math.max(Theme.dp(190), Math.min(Math.max(Theme.dp(380), Math.min(Theme.dp(560), root.width / 2)), card.need)))
+            // Longer than the window, it scrolls.
+            height: Math.min(col.implicitHeight + Theme.dp(12), root.height - Theme.dp(12))
             // Kept inside the window; a submenu that does not fit on the right opens on the left.
             x: {
                 const want = card.level.x
@@ -136,6 +139,10 @@ FocusScope {
             }
             y: Math.max(Theme.dp(6), Math.min(card.level.y, root.height - height - Theme.dp(6)))
             function rowAt(i: int): Item { return rows.itemAt(i) }
+            function show(i: int): void {
+                const r = rows.itemAt(i)
+                if (r && flick.interactive) flick.contentY = Math.max(0, Math.min(r.y, Math.max(flick.contentY, r.y + r.height - flick.height)))
+            }
 
             transformOrigin: Item.TopLeft
             ParallelAnimation {
@@ -159,11 +166,20 @@ FocusScope {
                 border.color: Theme.rim
             }
             MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
-            Column {
-                id: col
+            Flickable {
+                id: flick
                 x: Theme.dp(6)
                 y: Theme.dp(6)
                 width: parent.width - Theme.dp(12)
+                height: parent.height - Theme.dp(12)
+                contentHeight: col.implicitHeight
+                interactive: contentHeight > height + 1
+                clip: interactive
+                boundsBehavior: Flickable.StopAtBounds
+                QQC.ScrollBar.vertical: Scroller {}
+            Column {
+                id: col
+                width: flick.width
                 Repeater {
                     id: rows
                     model: card.entries
@@ -278,6 +294,7 @@ FocusScope {
                         }
                     }
                 }
+            }
             }
         }
     }

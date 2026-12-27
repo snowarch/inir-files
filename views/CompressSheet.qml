@@ -39,6 +39,7 @@ Sheet {
         Component.onCompleted: Qt.callLater(focusAll)
     }
     Segments {
+        room: root.room
         options: root.formats
         value: root.format
         onChosen: value => root.format = value

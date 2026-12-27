@@ -262,6 +262,7 @@ Item {
                 spacing: Theme.dp(6)
                 readonly property var targets: root.list.length > 0 ? root.list : root.here ? [root.here] : []
                 Pill {
+                    room: col.width - moreAct.width - (withAct.visible ? withAct.width + acts.spacing : 0) - acts.spacing
                     kind: root.list.length === 0 ? "quiet" : "solid"
                     glyph: root.list.length === 0 ? "terminal" : "open_in_new"
                     text: root.list.length === 0 ? I18n.tr("Terminal here") : I18n.tr("Open")
@@ -304,6 +305,7 @@ Item {
                             visible: parent.head
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: Theme.dp(6)
+                            width: parent.width
                             text: parent.modelData.section ?? ""
                         }
                         Txt {

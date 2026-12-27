@@ -46,7 +46,7 @@ Sheet {
             anchors.centerIn: parent
             width: parent.width - Theme.dp(24)
             spacing: Theme.dp(6)
-            Caption { anchors.horizontalCenter: parent.horizontalCenter; text: side.label }
+            Caption { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: side.label }
             FileIcon { anchors.horizontalCenter: parent.horizontalCenter; size: Theme.dp(64); entry: side.entry }
             Txt {
                 width: parent.width
@@ -73,6 +73,7 @@ Sheet {
         Side { label: I18n.tr("Arriving"); entry: root.src; other: root.dst }
     }
     Check {
+        width: Math.min(implicitWidth, root.room)
         text: I18n.tr("Do the same for every name taken")
         checked: root.all
         onToggled: value => root.all = value

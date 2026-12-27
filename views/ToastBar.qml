@@ -8,7 +8,7 @@ Item {
     id: root
     readonly property bool shown: Toast.text.length > 0
     width: Math.min(parent.width - Theme.dp(40), Math.max(Theme.dp(260), row.implicitWidth + Theme.dp(28)))
-    height: Theme.dp(46)
+    height: Math.max(Theme.dp(46), words.implicitHeight + Theme.dp(20))
     opacity: root.shown ? 1 : 0
     visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
@@ -35,7 +35,7 @@ Item {
     Rectangle {
         id: face
         anchors.fill: parent
-        radius: Theme.pill(height)
+        radius: Theme.pill(Theme.dp(46))
         color: Theme.light ? "#1d1e22" : Theme.mix(Theme.highest, Theme.ink, 0.1)
         Rectangle { x: parent.radius; width: parent.width - parent.radius * 2; height: 1; color: Qt.rgba(1, 1, 1, 0.08) }
         MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true }
@@ -50,11 +50,15 @@ Item {
                 size: Theme.dp(18)
                 color: Toast.error ? "#ff6961" : Theme.light ? Theme.mix(Theme.accent, "#ffffff", 0.45) : Theme.accent
             }
+            // A long one goes on below: an error is read whole.
             Txt {
+                id: words
                 anchors.verticalCenter: parent.verticalCenter
                 text: Toast.text
                 color: "#f2f3f5"
-                width: Math.min(implicitWidth, root.parent ? root.parent.width - Theme.dp(220) : implicitWidth)
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                maximumLineCount: 3
+                width: Math.min(implicitWidth, (root.parent?.width ?? 0) - Theme.dp(132) - (Toast.action.length > 0 ? actText.implicitWidth + Theme.dp(32) : 0))
             }
             Rectangle {
                 visible: Toast.action.length > 0

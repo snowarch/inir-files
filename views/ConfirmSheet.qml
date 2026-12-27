@@ -40,6 +40,7 @@ Sheet {
             model: root.choices
             Pill {
                 required property var modelData
+                room: root.room
                 text: modelData.text
                 kind: modelData.kind ?? "quiet"
                 onClicked: root.choose(modelData)

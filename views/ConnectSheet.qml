@@ -268,6 +268,7 @@ Sheet {
         Component.onCompleted: input.echoMode = TextInput.Password
     }
     Check {
+        width: Math.min(implicitWidth, root.room)
         visible: root.step === "password" && root.ask.keyring === true
         text: I18n.tr("Remember the password")
         checked: root.remember
@@ -297,6 +298,7 @@ Sheet {
             model: root.step === "question" ? (root.ask.choices ?? []).map((t, i) => ({ text: t, at: i })).reverse() : []
             delegate: Pill {
                 required property var modelData
+                room: root.room
                 text: modelData.text
                 kind: modelData.at === 0 ? "solid" : "quiet"
                 onClicked: root.choose(modelData.at)

@@ -143,7 +143,7 @@ Item {
             anchors.right: muteAct.left
             anchors.rightMargin: Theme.dp(2)
             anchors.verticalCenter: parent.verticalCenter
-            text: root.clock(root.duration)
+            text: bar.width < Theme.dp(230) ? "" : root.clock(root.duration)
             size: Theme.small
             color: bar.ink2
             font.features: { "tnum": 1 }

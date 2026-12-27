@@ -493,7 +493,7 @@ Item {
                 spacing: Theme.dp(6)
                 visible: face.status === FontLoader.Ready
                 Text { text: "Aa"; font.family: face.name; font.pixelSize: Theme.dp(root.large ? 140 : 86); color: Theme.ink; width: parent.width; elide: Text.ElideRight }
-                Text { text: face.name; font.family: Theme.sans; font.pixelSize: Theme.body; font.weight: Font.DemiBold; color: Theme.ink2 }
+                Text { width: parent.width; elide: Text.ElideRight; text: face.name; font.family: Theme.sans; font.pixelSize: Theme.body; font.weight: Font.DemiBold; color: Theme.ink2 }
                 Text { text: "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; font.family: face.name; font.pixelSize: Theme.head; color: Theme.ink; width: parent.width; wrapMode: Text.WrapAnywhere }
                 Text { text: "abcdefghijklmnopqrstuvwxyz 0123456789"; font.family: face.name; font.pixelSize: Theme.head; color: Theme.ink; width: parent.width; wrapMode: Text.WrapAnywhere }
                 Text { text: I18n.tr("The quick brown fox jumps over the lazy dog."); font.family: face.name; font.pixelSize: Theme.row; color: Theme.ink2; width: parent.width; wrapMode: Text.Wrap }

@@ -121,6 +121,7 @@ Sheet {
         }
     }
     Check {
+        width: Math.min(implicitWidth, root.room)
         visible: !!root.entry
         text: root.entry ? I18n.tr("Always open %1 with it", root.entry.comment || root.entry.mime) : ""
         checked: root.always

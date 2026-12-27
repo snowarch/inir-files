@@ -490,9 +490,8 @@ FocusScope {
                     return folder.hiddenCount > 0 ? I18n.n("It holds %1 hidden item.", "It holds %1 hidden items.", folder.hiddenCount) : I18n.tr("Drop files here, or make a new folder.")
                 }
             }
-            Row {
+            Buttons {
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: Theme.dp(8)
                 topPadding: Theme.dp(4)
                 Pill {
                     visible: root.blank === "folder" && folder.writable
@@ -643,6 +642,7 @@ FocusScope {
                     Txt {
                         visible: fInput.text.length === 0 && !fInput.inputMethodComposing
                         x: Theme.dp(2)
+                        width: parent.width - x
                         anchors.verticalCenter: parent.verticalCenter
                         text: I18n.tr("Filter this folder…")
                         size: Theme.small
@@ -671,7 +671,7 @@ FocusScope {
                         { kind: "document", glyph: "description", name: I18n.tr("Documents") }
                     ].filter(k => folder.rawAll.some(e => folder.isKind(e, k.kind)))
                     Repeater {
-                        model: fKinds.all.length > 1 || folder.kindOnly ? fKinds.all : []
+                        model: (fKinds.all.length > 1 || folder.kindOnly) && root.width >= Theme.dp(230 + fKinds.all.length * 28) ? fKinds.all : []
                         Act {
                             required property var modelData
                             size: Theme.dp(28)

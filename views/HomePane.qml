@@ -325,10 +325,12 @@ Item {
                 Item {
                     width: parent.width
                     height: recentCap.implicitHeight
-                    Caption { id: recentCap; anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Recent") }
+                    Caption { id: recentCap; anchors.left: parent.left; anchors.right: seeAll.left; anchors.rightMargin: Theme.dp(12); anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Recent") }
                     Txt {
+                        id: seeAll
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, parent.width * 0.6)
                         text: I18n.tr("See all")
                         size: Theme.small
                         color: allHit.containsMouse ? Theme.ink : Theme.ink3
@@ -443,10 +445,12 @@ Item {
                 Item {
                     width: parent.width
                     height: devCap.implicitHeight
-                    Caption { id: devCap; anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Storage") }
+                    Caption { id: devCap; anchors.left: parent.left; anchors.right: connectWord.left; anchors.rightMargin: Theme.dp(12); anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Storage") }
                     Txt {
+                        id: connectWord
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, parent.width * 0.6)
                         text: I18n.tr("Connect a server")
                         size: Theme.small
                         color: connHit.containsMouse ? Theme.ink : Theme.ink3

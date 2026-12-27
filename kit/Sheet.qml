@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Controls.Basic as QQC
 import qs.services
 
 // A question or a form over the window: the window steps back under a scrim, a card in the middle holds a title, its
@@ -14,6 +15,8 @@ FocusScope {
     property bool dismissable: true
     default property alias body: bodyCol.data
     property alias actions: actionsRow.data
+    // The width its body has.
+    readonly property real room: content.width
     property bool closing: false
     // A wait before it shows, for work that may need no sheet at all; reveal() shows it at once.
     property int delay: 0
@@ -39,6 +42,13 @@ FocusScope {
             if (i === root) return true
         return false
     }
+    // In a low window the body scrolls: what takes the keys comes into sight.
+    function bringIn(item: Item): void {
+        if (!scroll.interactive) return
+        for (let i = item; i && i !== bodyCol; i = i.parent) if (i === root) return
+        const y = item.mapToItem(bodyCol, 0, 0).y
+        scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, Math.min(y - Theme.dp(6), Math.max(scroll.contentY, y + item.height + Theme.dp(6) - scroll.height))))
+    }
     function edge(first: bool): var {
         const start = root.nextItemInFocusChain(true)
         if (!start || !root.holds(start)) return null
@@ -53,7 +63,7 @@ FocusScope {
     onFocusNowChanged: {
         const f = root.focusNow
         if (!f || root.closing) return
-        if (root.holds(f)) { root.focusLast = f; return }
+        if (root.holds(f)) { root.focusLast = f; root.bringIn(f); return }
         if (!f.activeFocusOnTab || !root.focusLast) return
         const ahead = root.focusLast.nextItemInFocusChain(true) === f
         root.edge(ahead)?.forceActiveFocus(ahead ? Qt.TabFocusReason : Qt.BacktabFocusReason)
@@ -108,6 +118,7 @@ FocusScope {
             width: parent.width - Theme.dp(44)
             spacing: Theme.dp(14)
             Column {
+                id: heading
                 width: parent.width
                 spacing: Theme.dp(4)
                 visible: root.title.length > 0
@@ -129,16 +140,28 @@ FocusScope {
                     elide: Text.ElideNone
                 }
             }
-            Column {
-                id: bodyCol
-                width: parent.width
-                spacing: Theme.dp(10)
+            // The title and the buttons always show; the body scrolls when the window is lower than it.
+            Flickable {
+                id: scroll
+                x: -Theme.dp(6)
+                width: parent.width + Theme.dp(12)
+                height: Math.min(bodyCol.height, Math.max(Theme.dp(60), root.height - Theme.dp(84) - (heading.visible ? heading.height + content.spacing : 0) - (actionsRow.height > 0 ? actionsRow.height + content.spacing : 0)))
+                contentHeight: bodyCol.height
+                interactive: contentHeight > height + 1
+                clip: interactive
+                boundsBehavior: Flickable.StopAtBounds
+                QQC.ScrollBar.vertical: Scroller {}
+                Column {
+                    id: bodyCol
+                    x: Theme.dp(6)
+                    width: content.width
+                    spacing: Theme.dp(10)
+                }
             }
-            Row {
+            Buttons {
                 id: actionsRow
                 anchors.right: parent.right
-                spacing: Theme.dp(8)
-                layoutDirection: Qt.LeftToRight
+                room: content.width
             }
         }
     }

@@ -154,6 +154,7 @@ Item {
             x: Theme.dp(20)
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.dp(6)
+            width: Math.min(implicitWidth, heading.width - x - Theme.dp(42))
             text: heading.text
             color: headMouse.containsMouse ? Theme.ink2 : Theme.ink3
         }
@@ -483,6 +484,7 @@ Item {
             }
             Txt {
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, top.width - Theme.dp(Theme.iris ? 32 : 70))
                 text: I18n.tr("Files")
                 font.family: Theme.title
                 size: Theme.iris ? Theme.titleSize : Theme.head
@@ -566,8 +568,9 @@ Item {
             radius: Theme.round(10)
             color: settingsMouse.pressed ? Theme.fillPress : settingsMouse.containsMouse ? Theme.fill : "transparent"
             Glyph { id: gear; x: Theme.dp(11); anchors.verticalCenter: parent.verticalCenter; name: "settings"; size: Theme.dp(19); color: Theme.inkNav }
-            Txt { anchors.left: gear.right; anchors.leftMargin: Theme.dp(11); anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Settings"); size: Theme.row; color: Theme.inkNav }
-            Txt { anchors.right: parent.right; anchors.rightMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; text: "Ctrl+,"; size: Theme.caption; color: Theme.ink3 }
+            Txt { id: footName; anchors.left: gear.right; anchors.leftMargin: Theme.dp(11); anchors.right: footKeys.visible ? footKeys.left : parent.right; anchors.rightMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Settings"); size: Theme.row; color: Theme.inkNav }
+            // The keys show where they fit whole beside the name.
+            Txt { id: footKeys; visible: gear.x + gear.width + footName.implicitWidth + implicitWidth + Theme.dp(33) <= settingsPlate.width; anchors.right: parent.right; anchors.rightMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; text: "Ctrl+,"; size: Theme.caption; color: Theme.ink3 }
             MouseArea { id: settingsMouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.browser.actions.settings() }
         }
     }

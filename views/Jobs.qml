@@ -22,6 +22,7 @@ Item {
         return total > 0 ? done / total : -1
     }
     property bool open: false
+    property real room: Theme.dp(320)
     visible: root.list.length > 0
     implicitWidth: root.list.length > 0 ? pill.width : 0
     implicitHeight: Theme.dp(26)
@@ -103,6 +104,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 size: Theme.small
                 color: Theme.ink
+                width: Math.min(implicitWidth, root.room - Theme.dp(40))
                 text: root.running.length > 1 ? I18n.tr("%1 jobs", root.running.length) + (root.progress >= 0 ? " · " + Math.round(root.progress * 100) + "%" : "")
                     : root.running.length === 1 ? root.verb(root.running[0]) + (root.progress >= 0 ? " · " + Math.round(root.progress * 100) + "%" : "")
                     : root.list.length > 0 ? root.line(root.list[root.list.length - 1]) : ""
@@ -128,7 +130,7 @@ Item {
             readonly property point at: root.open ? pill.mapToItem(root.browser.stage, pill.width, 0) : Qt.point(0, 0)
             x: Math.max(Theme.dp(8), at.x - width)
             y: at.y - height - Theme.dp(8)
-            width: Theme.dp(380)
+            width: Math.min(Theme.dp(380), root.browser.stage.width - Theme.dp(16))
             height: Math.min(col.implicitHeight + Theme.dp(20), root.browser.stage.height * 0.6)
             radius: Theme.cardRadius
             color: Theme.light ? "#ffffff" : Theme.raised

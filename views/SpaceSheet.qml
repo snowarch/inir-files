@@ -166,6 +166,7 @@ Sheet {
                 value: -1
             }
             Txt {
+                width: Math.min(implicitWidth, root.room - (root.scanning ? Theme.dp(24) : 0))
                 text: root.scanning
                     ? I18n.tr("Measuring…") + (root.total > 0 ? " · " + Fmt.size(root.total) : "")
                     : I18n.tr("%1 total · %2", Fmt.size(root.total), Fmt.items(root.itemCount))

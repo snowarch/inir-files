@@ -68,12 +68,15 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.horizontalCenterOffset: root.folder ? 0 : -cells.u * 0.5
             y: Math.round(cells.u * (root.folder ? 9.5 : 9.5) - height / 2)
-            text: root.folder ? (root.roleGlyphs[root.role] ? mark.text : "") : root.ext.slice(0, 4)
+            // The letters stay inside the page; where they cannot, its kind's sign stands for them.
+            readonly property string letters: root.ext.slice(0, 4)
+            readonly property real most: cells.u * 10 / Math.max(1, letters.length)
+            text: root.folder ? (root.roleGlyphs[root.role] ? mark.text : "") : most >= 9 ? letters : mark.text
             strong: true
             color: root.folder ? Theme.inkAccent : root.kindTint
-            size: Math.max(9, Math.min(Theme.body * 2, Math.round(cells.u * (root.folder ? 5 : 3))))
+            size: Math.max(9, Math.min(Theme.body * 2, Math.floor(root.folder ? cells.u * 5 : Math.min(cells.u * 3, most >= 9 ? most : cells.u * 3))))
         }
-        Glyph { id: mark; visible: false; name: root.roleGlyphs[root.role] ?? "" }
+        Glyph { id: mark; visible: false; name: root.folder ? root.roleGlyphs[root.role] ?? "" : root.kindGlyphs[root.kind] ?? "draft" }
     } }
 
     // ---- a folder

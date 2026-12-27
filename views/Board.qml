@@ -200,6 +200,7 @@ Flickable {
                 x: root.headInset
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: Theme.dp(9)
+                width: Math.min(implicitWidth, parent.width - x - Theme.dp(64))
                 text: head.group ? head.group.title : ""
                 size: Theme.row
                 strong: true

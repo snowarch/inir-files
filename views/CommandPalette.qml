@@ -303,6 +303,7 @@ Item {
                     font.pixelSize: Theme.head
                     renderType: TextInput.NativeRendering
                     selectByMouse: true
+                    clip: true
                     onTextChanged: root.query = text
                     Keys.onEscapePressed: root.close()
                     Keys.onDownPressed: {
@@ -327,6 +328,7 @@ Item {
                     Txt {
                         visible: input.text.length === 0 && !input.inputMethodComposing
                         x: Theme.dp(2)
+                        width: parent.width - x
                         anchors.verticalCenter: parent.verticalCenter
                         text: I18n.tr("Jump to a place, file or > command…")
                         size: Theme.row
@@ -406,7 +408,7 @@ Item {
                             text: row.modelData.detail ?? ""
                             size: Theme.small
                             color: row.active ? Theme.plateInk : Theme.ink3
-                            width: Math.min(implicitWidth, Theme.dp(200))
+                            width: Math.min(implicitWidth, Theme.dp(200), row.width * 0.34)
                             elide: Text.ElideMiddle
                             horizontalAlignment: Text.AlignRight
                         }
@@ -449,12 +451,15 @@ Item {
                 width: parent.width
                 height: Theme.dp(32)
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
-                Row {
-                    anchors.left: parent.left
-                    anchors.leftMargin: Theme.dp(14)
+                // The ones that do not fit go to a second line, which does not show.
+                Flow {
+                    x: Theme.dp(14)
+                    width: parent.width - Theme.dp(28)
+                    height: enterKey.implicitHeight
+                    clip: true
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.dp(14)
-                    Txt { text: "Enter · " + I18n.tr("Open"); size: Theme.caption; color: Theme.ink3 }
+                    Txt { id: enterKey; text: "Enter · " + I18n.tr("Open"); size: Theme.caption; color: Theme.ink3 }
                     Txt { text: "Ctrl+Enter · " + I18n.tr("New tab"); size: Theme.caption; color: Theme.ink3 }
                     Txt { text: "Alt+Enter · " + I18n.tr("New window"); size: Theme.caption; color: Theme.ink3 }
                 }

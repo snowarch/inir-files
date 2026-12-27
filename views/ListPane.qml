@@ -109,6 +109,7 @@ Item {
                         spacing: Theme.dp(4)
                         layoutDirection: col.modelData.key === "size" ? Qt.RightToLeft : Qt.LeftToRight
                         Caption {
+                            width: Math.min(implicitWidth, Math.max(0, col.width - Theme.dp(col.sorted ? 39 : 22) - (col.index === 0 ? Theme.dp(root.folder.tree ? 18 : 0) + root.iconSize + root.nameInset : 0)))
                             text: root.titles[col.modelData.key] ?? col.modelData.key
                             color: col.sorted ? Theme.ink : Theme.ink3
                         }

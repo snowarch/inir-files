@@ -65,6 +65,7 @@ Item {
         Segments {
             height: Theme.dp(30)
             small: true
+            room: controls.width
             value: root.scope === "indexed" ? "indexed" : root.scope === "home" || root.homely ? "home" : "recursive"
             options: (root.homely ? [] : [{ value: "recursive", text: root.here }]).concat([
                 { value: "home", text: I18n.tr("Home") },

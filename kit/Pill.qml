@@ -10,12 +10,15 @@ Item {
     property string kind: "quiet"
     property bool compact: false
     property bool dropdown: false
+    // The most it may take: a longer text loses its end.
+    property real room: Infinity
+    readonly property real around: Theme.dp(root.compact ? 22 : 30) + (root.glyph.length > 0 ? Theme.dp(17) + (root.text.length > 0 ? row.spacing : 0) : 0) + (root.dropdown ? Theme.dp(16) + row.spacing : 0)
     property bool pointerMoved: false
     readonly property bool hovered: mouse.containsMouse && root.pointerMoved
     signal clicked()
 
     implicitHeight: root.compact ? Theme.dp(28) : Theme.dp(34)
-    implicitWidth: row.implicitWidth + (root.compact ? Theme.dp(22) : Theme.dp(30))
+    implicitWidth: Math.min(root.room, label.implicitWidth + root.around)
     opacity: root.enabled ? 1 : 0.4
     activeFocusOnTab: root.enabled && root.visible
     Keys.onReturnPressed: root.clicked()
@@ -69,7 +72,9 @@ Item {
             color: root.ink
         }
         Txt {
+            id: label
             anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, Math.max(0, root.width - root.around + 0.5))
             text: root.text
             color: root.ink
             strong: root.kind === "solid" || root.kind === "danger"

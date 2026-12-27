@@ -22,21 +22,22 @@ Sheet {
         property string hint: ""
         default property alias control: slot.data
         width: parent ? parent.width : 0
-        height: Math.max(Theme.dp(44), words.implicitHeight + Theme.dp(12))
+        // Without room for both side by side, the control goes under its words.
+        readonly property bool stacked: slot.width + Math.min(name.implicitWidth, Theme.dp(200)) + Theme.dp(14) > s.width
+        height: s.stacked ? words.height + slot.height + Theme.dp(20) : Math.max(Theme.dp(44), words.height + Theme.dp(12), slot.height)
         Column {
             id: words
-            anchors.left: parent.left
-            anchors.right: slot.left
-            anchors.rightMargin: Theme.dp(14)
-            anchors.verticalCenter: parent.verticalCenter
+            y: s.stacked ? Theme.dp(7) : Math.round((s.height - height) / 2)
+            width: s.stacked ? s.width : s.width - slot.width - Theme.dp(14)
             spacing: Theme.dp(1)
-            Txt { width: parent.width; text: s.label; size: Theme.body }
+            Txt { id: name; width: parent.width; text: s.label; size: Theme.body; wrapMode: Text.Wrap; elide: Text.ElideNone }
             Txt { width: parent.width; visible: s.hint.length > 0; text: s.hint; size: Theme.small; color: Theme.ink3; wrapMode: Text.Wrap; elide: Text.ElideNone }
         }
         Item {
             id: slot
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
+            readonly property real room: s.width
+            x: s.stacked ? 0 : s.width - width
+            y: s.stacked ? words.y + words.height + Theme.dp(6) : Math.round((s.height - height) / 2)
             width: childrenRect.width
             height: childrenRect.height
         }
@@ -48,6 +49,7 @@ Sheet {
     }
     component Choice: Segments {
         required property string key
+        room: parent?.room ?? Infinity
         value: Prefs.get(key)
         onChosen: value => Prefs.set(key, value)
     }
@@ -86,6 +88,7 @@ Sheet {
                         id: styles
                         readonly property var names: ({ material: "Material", iris: "iRiS", waffle: "Waffle", nihil: "NiHiL", ansi: "ANSi" })
                         dropdown: true
+                        room: parent?.room ?? Infinity
                         text: Prefs.style === "desktop" ? I18n.tr("Like the desktop (%1)", styles.names[Theme.worn]) : styles.names[Prefs.style] ?? ""
                         onClicked: root.browser.menus.openAt([
                             { text: I18n.tr("Like the desktop (%1)", styles.names[Theme.worn]), checked: Prefs.style === "desktop", run: () => Prefs.set("style", "desktop") },

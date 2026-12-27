@@ -42,7 +42,12 @@ Item {
 
     Rectangle { width: parent.width; height: 1; color: Theme.line }
 
+    // What the line has left once the words, the song and the jobs have theirs: the zoom comes first, then the disk.
+    readonly property real spare: root.width - Theme.dp(40) - Math.min(words.implicitWidth, Theme.dp(170)) - (song.shown ? song.width + Theme.dp(12) : 0) - (jobs.visible ? jobs.width + Theme.dp(12) : 0)
+    readonly property real spaceWidth: freeWords.implicitWidth + Theme.dp(63)
+
     Txt {
+        id: words
         anchors.left: parent.left
         anchors.leftMargin: Theme.dp(16)
         anchors.right: right.left
@@ -81,11 +86,13 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
         }
         Jobs {
+            id: jobs
             browser: root.browser
+            room: Math.max(Theme.dp(60), root.width - Theme.dp(180) - (song.shown ? song.width + Theme.dp(12) : 0))
             anchors.verticalCenter: parent.verticalCenter
         }
         Row {
-            visible: root.folder && root.folder.space.total > 0 && root.folder.mode === "folder" && (!song.shown || root.width > Theme.dp(760))
+            visible: root.folder && root.folder.space.total > 0 && root.folder.mode === "folder" && root.spare >= root.spaceWidth + Theme.dp(122)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.dp(7)
             Meter {
@@ -94,6 +101,7 @@ Item {
                 value: root.folder && root.folder.space.total > 0 ? 1 - root.folder.space.free / root.folder.space.total : 0
             }
             Txt {
+                id: freeWords
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.folder ? I18n.tr("%1 free", Fmt.size(root.folder.space.free)) : ""
                 size: Theme.small
@@ -103,7 +111,7 @@ Item {
         // The size of what is shown: pictures in the grid, rows in the list.
         Item {
             id: zoom
-            visible: !!root.pane && (!root.folder || root.folder.mode !== "start")
+            visible: !!root.pane && (!root.folder || root.folder.mode !== "start") && root.spare >= Theme.dp(122)
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.dp(110)
             height: Theme.dp(24)

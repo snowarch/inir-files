@@ -83,6 +83,8 @@ Sheet {
         height: Theme.dp(28)
         Txt {
             anchors.left: parent.left
+            anchors.right: hereAct.visible ? hereAct.left : parent.right
+            anchors.rightMargin: Theme.dp(10)
             anchors.verticalCenter: parent.verticalCenter
             text: I18n.n("%1 file", "%1 files", root.files.length) + " · " + Fmt.size(root.offer?.totalBytes ?? 0)
             size: Theme.small
@@ -90,6 +92,8 @@ Sheet {
             color: Theme.ink2
         }
         Pill {
+            id: hereAct
+            room: parent.width * 0.6
             visible: root.hereDir.length > 0 && root.hereDir !== root.destDir
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter

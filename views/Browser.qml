@@ -454,7 +454,7 @@ FloatingWindow {
                     Field {
                         id: saveField
                         visible: !!root.chooser && root.chooser.kind === "save"
-                        width: Math.min(Theme.dp(340), Math.max(Theme.dp(160), parent.width - (filterBtn.visible ? filterBtn.width + Theme.dp(12) : 0)))
+                        width: Math.min(Theme.dp(340), parent.width - (filterBtn.visible ? filterBtn.width + Theme.dp(12) : 0))
                         glyph: "edit"
                         placeholder: I18n.tr("File name")
                         text: root.chooserSaveName
@@ -466,6 +466,8 @@ FloatingWindow {
                         id: filterBtn
                         visible: !!root.chooser && (root.chooser.filters ?? []).length > 0
                         compact: true
+                        anchors.verticalCenter: parent.verticalCenter
+                        room: Math.min(Theme.dp(240), parent.width * 0.45)
                         glyph: "filter_alt"
                         text: {
                             const fl = root.chooser?.filters ?? []
@@ -516,6 +518,7 @@ FloatingWindow {
                     }
                     Pill {
                         kind: "solid"
+                        room: Theme.dp(180)
                         enabled: root.chooserReady()
                         text: {
                             const custom = (root.chooser?.acceptLabel ?? "").replace(/_/g, "").trim()

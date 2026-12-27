@@ -60,6 +60,7 @@ Sheet {
     Keys.onEnterPressed: root.apply()
 
     Segments {
+        room: root.room
         options: [
             { value: "replace", glyph: "find_replace", text: I18n.tr("Replace") },
             { value: "number", glyph: "format_list_numbered", text: I18n.tr("Number") },
@@ -83,6 +84,7 @@ Sheet {
         Field { id: start; width: Theme.dp(90); text: "1"; glyph: "tag"; clearable: false; input.inputMethodHints: Qt.ImhDigitsOnly; onAccepted: root.apply(); onEscaped: root.close() }
     }
     Segments {
+        room: root.room
         visible: root.mode === "case"
         options: [
             { value: "lower", text: I18n.tr("lower case") },
@@ -95,7 +97,7 @@ Sheet {
 
     Inset {
         width: parent.width
-        height: Math.min(Theme.dp(28) * root.entries.length + Theme.dp(12), Theme.dp(252))
+        height: Math.min(Theme.dp(28) * root.entries.length + Theme.dp(12), Theme.dp(252), Math.max(Theme.dp(96), root.height - Theme.dp(300)))
         radius: Theme.radius
         ListView {
             anchors.fill: parent

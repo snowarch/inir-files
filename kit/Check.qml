@@ -7,7 +7,7 @@ Item {
     property bool checked: false
     property string text: ""
     signal toggled(bool value)
-    implicitHeight: Theme.dp(26)
+    implicitHeight: Math.max(Theme.dp(26), label.implicitHeight)
     implicitWidth: box.width + (root.text.length > 0 ? label.implicitWidth + Theme.dp(8) : 0)
     activeFocusOnTab: root.enabled && root.visible
     Keys.onSpacePressed: root.toggled(!root.checked)
@@ -46,6 +46,9 @@ Item {
         anchors.leftMargin: Theme.dp(8)
         anchors.verticalCenter: parent.verticalCenter
         text: root.text
+        width: Math.min(implicitWidth, Math.max(0, root.width - box.width - Theme.dp(8) + 0.5))
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
     }
     MouseArea {
         anchors.fill: parent

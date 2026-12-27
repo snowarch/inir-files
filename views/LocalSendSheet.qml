@@ -106,7 +106,7 @@ Sheet {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.dp(8)
-            Caption { anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Nearby devices") }
+            Caption { anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, root.room - scanAct.width - Theme.dp(34)); text: I18n.tr("Nearby devices") }
             Ring {
                 visible: Core.localSendScanning
                 anchors.verticalCenter: parent.verticalCenter
@@ -116,6 +116,8 @@ Sheet {
             }
         }
         Pill {
+            id: scanAct
+            room: root.room * 0.6
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             compact: true
@@ -367,7 +369,7 @@ Sheet {
                 size: Theme.small
                 color: Theme.ink3
                 elide: Text.ElideMiddle
-                width: Math.min(implicitWidth, Theme.dp(200))
+                width: Math.min(implicitWidth, root.room - autoRow.width - Theme.dp(46))
             }
             Act {
                 visible: parent.parent.curDir.length > 0 && parent.parent.curDir !== Core.localSendSaveDir
@@ -380,10 +382,11 @@ Sheet {
             }
         }
         Row {
+            id: autoRow
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.dp(8)
-            Txt { anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Auto-accept"); size: Theme.small; color: Theme.ink2 }
+            Txt { anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, root.room * 0.45); text: I18n.tr("Auto-accept"); size: Theme.small; color: Theme.ink2 }
             Toggle {
                 checked: Prefs.localsendAutoAccept === true
                 onToggled: v => Prefs.set("localsendAutoAccept", v)
