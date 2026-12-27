@@ -49,7 +49,9 @@ def test(case):
         d = Path(tmp)
         (d / "services").mkdir()
         shutil.copyfile(ROOT / "services/I18n.qml", d / "services/I18n.qml")
-        (d / "services/qmldir").write_text("module qs.services\nsingleton I18n 1.0 I18n.qml\n")
+        # The family worn has the last word on case; here it changes nothing.
+        (d / "services/Theme.qml").write_text("pragma Singleton\nimport Quickshell\nSingleton { function say(text: string): string { return text } }\n")
+        (d / "services/qmldir").write_text("module qs.services\nsingleton I18n 1.0 I18n.qml\nsingleton Theme 1.0 Theme.qml\n")
         shutil.copytree(ROOT / "i18n", d / "i18n")
         # This locale is not in any source whitelist.
         (d / "i18n/nl_NL.json").write_text(json.dumps({"Files": "Bestanden"}))

@@ -295,11 +295,17 @@ Singleton {
         const list = root.thumbWaiters[key] ?? []
         if (list.indexOf(item) < 0) list.push(item)
         root.thumbWaiters[key] = list
-        if (!root.thumbAsk[size]) root.thumbAsk[size] = []
-        if (list.length === 1) root.thumbAsk[size].push(path + "\n" + mtime)
+        if (list.length === 1) root.askThumb(key)
+        return null
+    }
+    function askThumb(key: string): void {
+        if (!root.thumbWaiters[key]) return
+        const m = /^([\s\S]*)\|([^|]*)\|([^|]*)$/.exec(key)
+        if (!m) return
+        if (!root.thumbAsk[m[2]]) root.thumbAsk[m[2]] = []
+        root.thumbAsk[m[2]].push({ path: m[1], mtime: Number(m[3]) })
         // Started, not restarted: a scroll that keeps making cells still sends its asks every few frames.
         if (!thumbFlush.running) thumbFlush.start()
-        return null
     }
     // The next few screens of a folder, made before they are scrolled to; replaces stale prefetch from prior folders.
     function thumbAhead(list: var, size: string): void {
@@ -331,8 +337,8 @@ Singleton {
                 if (asks.length === 0) continue
                 const paths = []
                 for (let i = asks.length - 1; i >= 0; i--) {
-                    const [p, m] = asks[i].split("\n")
-                    root.thumbMtimes[p + "|" + size] = Number(m)
+                    const p = asks[i].path
+                    root.thumbMtimes[p + "|" + size] = asks[i].mtime
                     // The core works newest first: the top of the screen is asked for last.
                     paths.push(p)
                 }
@@ -391,8 +397,13 @@ Singleton {
             root.refreshPlaces()
             watchSync.restart()
             if (Prefs.localsend === true) root.syncLocalSend()
+            // Pictures asked of a core that stopped are asked again.
+            for (const key in root.thumbWaiters) root.askThumb(key)
             break
-        case "thumb": root.gotThumb(m); break
+        case "thumb":
+            if (m.again) root.askThumb(root.thumbKey(m.path, m.size, root.thumbMtimes[m.path + "|" + m.size] ?? 0))
+            else root.gotThumb(m)
+            break
         case "counts": root.counts(m.path, m.counts); break
         case "changed":
             root.dropListCache(m.paths)

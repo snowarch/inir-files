@@ -113,14 +113,14 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 height: parent.height
                 readonly property real frac: (zoom.value - zoom.lo) / Math.max(1, zoom.hi - zoom.lo)
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: Theme.dp(4); radius: height / 2; color: Theme.fillPress }
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Math.max(height, parent.width * track.frac); height: Theme.dp(4); radius: height / 2; color: Theme.accent }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: Theme.dp(4); radius: Theme.pill(height); color: Theme.fillPress }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Math.max(height, parent.width * track.frac); height: Theme.dp(4); radius: Theme.pill(height); color: Theme.accent }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     x: (parent.width - width) * track.frac
                     width: Theme.dp(14)
                     height: width
-                    radius: width / 2
+                    radius: Theme.ansi ? 0 : width / 2
                     color: Theme.light ? "#ffffff" : Theme.mix(Theme.high, Theme.ink, 0.25)
                     border.width: 1
                     border.color: Theme.line

@@ -47,6 +47,10 @@ Item {
     onDescChanged: if (root.mode !== "search") reloadDelay.restart()
     onDirsFirstChanged: if (root.mode !== "search") reloadDelay.restart()
     onShowHiddenChanged: { if (root.mode === "search") root.runSearch(); else reloadDelay.restart() }
+    // A reading that takes its time (a sleeping disk, a server) says so; a quick one never flashes a wait.
+    property bool slow: false
+    onLoadingChanged: { root.slow = false; if (root.loading) slowly.restart(); else slowly.stop() }
+    Timer { id: slowly; interval: 300; onTriggered: root.slow = true }
     // A single sort action may change both the key and direction; do not read the same directory twice.
     Timer { id: reloadDelay; interval: 40; onTriggered: if (root.mode !== "search") root.reload() }
 
@@ -69,10 +73,8 @@ Item {
     property bool content: false
     property int sizeFilter: 0
     readonly property var sizeLimits: [[0,0],[0,1000000],[1000000,100000000],[100000000,1000000000],[1000000000,0]]
-    property var pendingHits: []
-    property var pendingRemoved: []
-    property var pendingDone: null
-    property bool searchTransition: false
+    // The rows on screen still answer the question before this one: they stay until the first answer to the new one.
+    property bool searchStale: false
     property string searchSortKey: "relevance"
     property bool searchDesc: false
     property bool searchLimited: false
@@ -83,12 +85,11 @@ Item {
     property bool searching: false
     property int scanned: 0
     property string token: ""
-    // Every result of the search; all holds those of the kind asked for.
-    property var found: []
-    property var kindCounts: ({})
     property string kindFilter: ""
     // 0: any date, -1: since local midnight, >0: rolling days.
     property int dateFilter: 0
+    readonly property bool asked: root.query.length > 0 || root.hasSearchFilters
+    signal searchShown()
     readonly property bool hasSearchFilters: root.kindFilter.length > 0 || root.dateFilter !== 0 || root.sizeFilter !== 0
 
     // The core reports changes in the place on screen.
@@ -158,9 +159,7 @@ Item {
         Core.call("cancel", { token: "counts:" + root.paneId })
         root.loadedPlace = ""
         if (root.mode === "search") {
-            root.searchTransition = true
             root.stopSearch(false)
-            Qt.callLater(() => { if (root) root.searchTransition = false })
         }
         if (norm === "trash:" || norm === "recent:" || norm === "start:") {
             root.mode = norm.slice(0, -1)
@@ -397,17 +396,17 @@ Item {
         }
         function onSearchBatch(b) {
             if (root.mode !== "search" || !root.token || b.token !== root.token) return
-            if (b.removed?.length) {
-                const dead = Object.create(null)
-                for (const path of b.removed) dead[path] = true
-                root.pendingHits = root.pendingHits.filter(e => !dead[e.path])
-                root.pendingRemoved = root.pendingRemoved.concat(b.removed)
-            }
-            if (b.entries?.length) root.pendingHits = root.pendingHits.concat(b.entries)
-            root.scanned = Math.max(root.scanned, b.scanned ?? 0)
-            if (b.done) root.pendingDone = b
-            if (!searchDrain.running) searchDrain.start()
+            root.scanned = b.scanned ?? 0
+            if (b.entries) root.showSearch(b.entries)
+            if (!b.done) return
+            root.searching = false
+            root.searchLimited = b.limited === true
+            root.searchSkipped = b.skipped ?? 0
+            root.searchError = b.error ?? ""
+            root.token = ""
         }
+        // What was found and then moved, renamed or deleted leaves the results.
+        function onJobEvent(j) { if (root.mode === "search" && root.asked && j.state === "done") root.runSearch(false, true) }
         function onReadyChanged() {
             if (!Core.ready && root.mode === "search" && root.searching) {
                 root.cancelSearch()
@@ -493,90 +492,34 @@ Item {
         root.applied()
     }
     onFilterTextChanged: root.refreshFilter()
-    onPortalFilterChanged: { if (root.mode === "search") root.applySearchFilter(); else root.refreshFilter() }
+    onPortalFilterChanged: { if (root.mode === "search") root.runSearch(false, true); else root.refreshFilter() }
 
     // ---- search below the folder on screen
-    Timer { id: searchDelay; interval: 75; onTriggered: root.launchSearch() }
-    Timer { id: searchDrain; interval: 16; repeat: true; onTriggered: root.drainSearch() }
-    function drainSearch(): void {
-        if (root.mode !== "search") { searchDrain.stop(); return }
-        if (root.pendingRemoved.length > 0) {
-            const removed = root.pendingRemoved.slice(0, 64)
-            root.pendingRemoved = root.pendingRemoved.slice(removed.length)
-            root.removeSearchHits(removed)
-            if (root.pendingRemoved.length > 0) return
-        }
-        const list = root.rows(root.pendingHits.slice(0, 64))
-        root.pendingHits = root.pendingHits.slice(list.length)
-        if (list.length > 0) {
-            root.found = root.found.concat(list)
-            const counts = Object.assign({}, root.kindCounts)
-            for (const e of list) { const g = root.groupOf(e); counts[g] = (counts[g] ?? 0) + 1 }
-            root.kindCounts = counts
-            const shown = list.filter(root.fits)
-            if (shown.length > 0) {
-                const start = root.all.length
-                root.all = root.all.concat(shown)
-                root.appendRows(shown, 0)
-                for (let k = 0; k < shown.length; k++) root.at[shown[k].path] = start + k
-            }
-            if (root.autoSearchSelection && shown.length > 0) root.chooseBestSearch(root.all.length - shown.length)
-        }
-        if (root.pendingHits.length > 0) return
-        searchDrain.stop()
-        if (root.pendingDone) {
-            const b = root.pendingDone
-            root.pendingDone = null
-            root.searching = false
-            root.searchLimited = b.limited === true
-            root.searchSkipped = b.skipped ?? 0
-            root.searchError = b.error ?? ""
-            root.token = ""
-            root.sortSearch()
-        }
-    }
-    function removeSearchHits(paths: var): void {
-        const dead = Object.create(null)
-        for (const p of paths) dead[p] = true
+    Timer { id: searchDelay; interval: 40; onTriggered: root.launchSearch() }
+    // Each answer is the whole of it so far, best first: the rows that stay keep their place on screen.
+    function showSearch(found: var): void {
+        const list = root.rows(found).filter(e => root.matchesPortal(e, root.portalFilter))
+        const fresh = root.searchStale
+        root.searchStale = false
         const currentPath = root.all[root.current]?.path ?? ""
         const anchorPath = root.all[root.anchor]?.path ?? ""
-        const indices = paths.map(p => root.indexOf(p)).filter(i => i >= 0).sort((a,b) => b-a)
-        const next = root.all.slice()
-        for (const i of indices) {
-            entries.remove(i)
-            next.splice(i, 1)
-        }
-        const counts = Object.assign({}, root.kindCounts)
-        root.found = root.found.filter(e => {
-            if (!dead[e.path]) return true
-            const g = root.groupOf(e)
-            counts[g] = Math.max(0, (counts[g] ?? 0) - 1)
-            if (root.selected[e.path]) { delete root.selected[e.path]; root.selCount-- }
-            return false
-        })
-        root.kindCounts = counts
-        root.all = next
-        root.reindex()
-        root.current = root.indexOf(currentPath)
-        root.anchor = root.indexOf(anchorPath)
-        root.selRev++
-        if (root.autoSearchSelection && root.current < 0) root.chooseBestSearch(0)
-    }
-    function chooseBestSearch(start: int): void {
-        if (!root.autoSearchSelection || root.all.length === 0) return
-        const compare = root.searchComparator()
-        let best = root.current
-        for (let i = start; i < root.all.length; i++) {
-            if (best < 0 || compare(root.all[i], root.all[best]) < 0) best = i
-        }
-        if (best > 0) {
-            const next = root.all.slice()
-            entries.move(best, 0, 1)
-            next.unshift(next.splice(best, 1)[0])
-            root.all = next
+        if (entries.count === root.all.length) root.merge(list)
+        else {
+            root.all = list
+            entries.clear()
+            root.appendRows(list, 0)
             root.reindex()
         }
-        if (best >= 0 && (best !== 0 || root.current !== 0 || root.selCount !== 1 || !root.isSel(root.all[0].path))) root.only(0, true)
+        const kept = {}
+        for (const p in root.selected) if (root.at[p] !== undefined) kept[p] = true
+        root.selected = kept
+        root.selCount = Object.keys(kept).length
+        root.current = root.indexOf(currentPath)
+        root.anchor = root.indexOf(anchorPath)
+        if (root.autoSearchSelection && list.length > 0) root.only(0, true)
+        root.selRev++
+        if (fresh) { root.filtered(); root.applied() }
+        root.searchShown()
     }
     function beginSearch(): void {
         if (root.mode === "search") return
@@ -592,7 +535,6 @@ Item {
         root.clearSel()
         root.current = -1
         root.anchor = -1
-        root.searchTransition = true
         root.clearListing()
         root.mode = "search"
         root.filterText = ""
@@ -600,23 +542,23 @@ Item {
         root.loading = false
         root.error = ""
         root.loadedPlace = root.place
-        Qt.callLater(() => { if (root) root.searchTransition = false })
     }
     function updateSearchRoot(): void {
         root.searchRoot = root.scope === "indexed" ? "/" : root.scope === "home" ? Core.home : root.searchOrigin.endsWith(":") ? Core.home : root.searchOrigin
         root.syncPlace()
     }
     function setScope(value: string): void {
+        if (root.browser) root.browser.searchScope = value
         if (root.scope === value) return
         root.scope = value
-        if (root.browser) root.browser.searchScope = value
+        if (root.mode !== "search") return
         root.updateSearchRoot()
         root.runSearch()
     }
     function setHeavy(value: bool): void {
         root.includeHeavy = value
         if (root.browser) root.browser.searchHeavy = value
-        root.runSearch()
+        if (root.mode === "search") root.runSearch()
     }
     function search(text: string, immediate: var): void {
         root.beginSearch()
@@ -630,50 +572,38 @@ Item {
     }
     function cancelSearch(): void {
         searchDelay.stop()
-        searchDrain.stop()
-        sortDrain.stop()
-        root.sortTarget = []
-        root.pendingHits = []
-        root.pendingRemoved = []
-        root.pendingDone = null
         if (root.token.length > 0) Core.call("cancel", { token: root.token })
         root.token = ""
         root.searching = false
-        root.autoSearchSelection = false
     }
     function pauseSearch(): void {
-        const automatic = root.autoSearchSelection
         root.cancelSearch()
-        root.autoSearchSelection = automatic
         root.searchStopped = true
-        root.sortSearch()
     }
-    function runSearch(defer: var): void {
+    // `keep` asks again for the same thing: what the person chose stays chosen.
+    function runSearch(defer: var, keep: var): void {
         ++root.loadSerial
         root.cancelSearch()
-        if (entries.count > 0) {
-            root.searchTransition = true
-            Qt.callLater(() => { if (root) root.searchTransition = false })
-        }
-        root.clearSel()
-        root.current = -1
-        root.anchor = -1
-        root.found = []
-        root.kindCounts = ({})
-        root.clearListing()
-        root.loadedPlace = root.place
         root.scanned = 0
         root.searchLimited = false
         root.searchSkipped = 0
         root.searchStopped = false
         root.searchError = ""
-        root.searching = root.query.length > 0
-        root.autoSearchSelection = root.searching
         root.loading = false
         root.error = ""
-        root.reset()
-        root.applied()
-        if (!root.searching) return
+        root.loadedPlace = root.place
+        if (!root.asked) {
+            root.searchStale = false
+            root.clearSel()
+            root.current = -1
+            root.anchor = -1
+            root.clearListing()
+            root.applied()
+            return
+        }
+        root.searching = true
+        root.searchStale = true
+        if (keep !== true) root.autoSearchSelection = true
         root.token = "search-" + Math.random().toString(36).slice(2)
         if (defer === true) searchDelay.restart()
         else root.launchSearch()
@@ -686,7 +616,8 @@ Item {
         const after = root.dateFilter === 0 ? 0 : root.dateFilter < 0 ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() : now.getTime() - root.dateFilter * 86400000
         Core.call("search", { token: token, root: root.searchRoot, query: root.query, hidden: root.showHidden,
             content: root.content, recursive: root.recursive, indexed: root.scope === "indexed", includeHeavy: root.includeHeavy, kind: root.kindFilter, modifiedAfter: after,
-            minSize: root.sizeLimits[root.sizeFilter][0], maxSize: root.sizeLimits[root.sizeFilter][1] }, r => {
+            minSize: root.sizeLimits[root.sizeFilter][0], maxSize: root.sizeLimits[root.sizeFilter][1],
+            sort: root.searchSortKey, desc: root.searchDesc, visited: Prefs.recall("visited", []) }, r => {
             if (!root || root.token !== token || r.ok) return
             root.cancelSearch()
             root.searchError = r.error
@@ -698,8 +629,8 @@ Item {
             return
         }
         root.cancelSearch()
-        root.found = []
-        root.kindCounts = ({})
+        root.searchStale = false
+        root.autoSearchSelection = false
         root.kindFilter = ""
         root.dateFilter = 0
         root.sizeFilter = 0
@@ -708,144 +639,26 @@ Item {
     }
     onContentChanged: if (root.mode === "search") root.runSearch()
 
-    // Search sorting is per pane and does not modify folder preferences.
-    // Keep streaming rows stable while crawling; finalize a globally ordered list once.
-    function searchComparator(): var {
-        const key = root.searchSortKey
-        const sign = root.searchDesc ? -1 : 1
-        const keys = Object.create(null)
-        const depths = Object.create(null)
-        const depth = p => depths[p] ?? (depths[p] = p.split("/").length)
-        const parts = s => keys[s] ?? (keys[s] = root.foldStr(s).match(/\d+|[^\d]+/g) ?? [])
-        const collate = (a, b) => {
-            const aa = parts(a), bb = parts(b)
-            for (let i = 0; i < Math.min(aa.length, bb.length); i++) {
-                let x = aa[i], y = bb[i]
-                if (/^\d/.test(x) && /^\d/.test(y)) {
-                    const nx = x.replace(/^0+/, ""), ny = y.replace(/^0+/, "")
-                    const n = nx.length - ny.length || nx.localeCompare(ny) || y.length - x.length
-                    if (n) return n
-                } else {
-                    const n = x.localeCompare(y)
-                    if (n) return n
-                }
-            }
-            return aa.length - bb.length || a.localeCompare(b)
-        }
-        return (a, b) => {
-            let cmp = 0
-            switch (key) {
-            case "relevance":
-                cmp = a.score - b.score || depth(a.path) - depth(b.path)
-                break
-            case "mtime": cmp = a.mtime - b.mtime; break
-            case "size": cmp = a.size - b.size; break
-            case "kind": cmp = collate(a.kind, b.kind); break
-            case "ext": cmp = collate(a.name.split(".").pop(), b.name.split(".").pop()); break
-            }
-            return sign * (cmp || collate(a.name, b.name) || collate(a.path, b.path))
-        }
-    }
-    function sortSearch(): void {
-        if (root.mode !== "search" || root.searching) return
-        sortDrain.stop()
-        root.sortTarget = []
-        const sorted = root.found.slice().sort(root.searchComparator())
-        root.found = sorted
-        const next = sorted.filter(root.fits)
-        if (next.length === root.all.length && next.every((e, i) => e.path === root.all[i].path)) {
-            if (root.autoSearchSelection && next.length > 0 && root.current !== 0) root.only(0, true)
-            return
-        }
-        root.sortTarget = next
-        root.sortCursor = 0
-        sortDrain.start()
-    }
-    property var sortTarget: []
-    property int sortCursor: 0
-    Timer { id: sortDrain; interval: 16; repeat: true; onTriggered: root.sortStep() }
-    function sortStep(): void {
-        if (root.mode !== "search" || root.sortTarget.length !== root.all.length) { sortDrain.stop(); root.sortTarget = []; return }
-        const currentPath = root.all[root.current]?.path ?? ""
-        const anchorPath = root.all[root.anchor]?.path ?? ""
-        const next = root.all.slice()
-        const deadline = Date.now() + 3
-        let until = root.sortCursor
-        let moves = 0
-        while (until < next.length) {
-            const i = until
-            if (next[i].path === root.sortTarget[i].path) { until++; continue }
-            if (moves >= 64 || (moves > 0 && Date.now() >= deadline)) break
-            const at = next.findIndex((e, j) => j >= i && e.path === root.sortTarget[i].path)
-            if (at < 0) { until++; continue }
-            let count = 1
-            while (at + count < next.length && next[at + count].path === root.sortTarget[i + count].path) count++
-            entries.move(at, i, count)
-            next.splice(i, 0, ...next.splice(at, count))
-            until += count
-            moves++
-        }
-        if (moves > 0) {
-            root.all = next
-            root.reindex()
-            root.current = root.indexOf(currentPath)
-            root.anchor = root.indexOf(anchorPath)
-            root.selRev++
-        }
-        if (root.autoSearchSelection && next.length > 0 && root.current !== 0) root.only(0, true)
-        root.sortCursor = until
-        if (until >= next.length) {
-            sortDrain.stop()
-            root.sortTarget = []
-            if (root.current >= 0) root.revealed(root.current)
-            Qt.callLater(gc)
-        }
-    }
+    // The core sorts, so the order holds for everything found and not only for what fits on screen. It is this search's
+    // own and leaves the folders' order alone.
     function setSearchSort(key: string, desc: bool): void {
         root.searchSortKey = key
-        root.searchDesc = desc
-        if (root.browser) { root.browser.searchOrder = key; root.browser.searchReverse = desc }
-        if (root.searching && root.autoSearchSelection) root.chooseBestSearch(0)
-        else root.sortSearch()
-    }
-
-    // The kind a result counts under in the search's filter.
-    function groupOf(e: var): string {
-        if (e.dir) return "folder"
-        return ({ document: "document", pdf: "document", text: "document", image: "image", video: "video", audio: "audio",
-            archive: "archive", disk: "archive", code: "code", executable: "code" })[e.kind] ?? "other"
-    }
-    function fits(e: var): bool { return root.matchesPortal(e, root.portalFilter) }
-    function setSearchFilters(kind: string, days: int): void {
-        if (root.kindFilter === kind && root.dateFilter === days) return
-        root.kindFilter = kind
-        root.dateFilter = days
-        if (root.mode === "search") root.runSearch()
-    }
-    function filterKind(kind: string): void { root.setSearchFilters(kind, root.dateFilter) }
-    function filterDate(days: int): void { root.setSearchFilters(root.kindFilter, days) }
-    function filterSize(value: int): void { if (root.sizeFilter !== value) { root.sizeFilter = value; root.runSearch() } }
-    function clearSearchFilters(): void {
-        if (!root.hasSearchFilters) return
-        root.kindFilter = ""
-        root.dateFilter = 0
-        root.sizeFilter = 0
+        root.searchDesc = key !== "relevance" && desc
+        if (root.browser) { root.browser.searchOrder = key; root.browser.searchReverse = root.searchDesc }
         root.runSearch()
     }
-    function applySearchFilter(): void {
-        root.clearSel()
-        root.current = -1
-        root.anchor = -1
-        sortDrain.stop()
-        root.sortTarget = []
-        const next = root.found.filter(root.fits)
-        root.all = next
-        entries.clear()
-        root.appendRows(next, 0)
-        root.reindex()
-        root.reset()
-        root.applied()
+    function refine(kind: string, days: int, size: int): void {
+        if (root.kindFilter === kind && root.dateFilter === days && root.sizeFilter === size) return
+        root.beginSearch()
+        root.kindFilter = kind
+        root.dateFilter = days
+        root.sizeFilter = size
+        root.runSearch()
     }
+    function filterKind(kind: string): void { root.refine(kind, root.dateFilter, root.sizeFilter) }
+    function filterDate(days: int): void { root.refine(root.kindFilter, days, root.sizeFilter) }
+    function filterSize(value: int): void { root.refine(root.kindFilter, root.dateFilter, value) }
+    function clearSearchFilters(): void { root.refine("", 0, 0) }
 
     // ---- choosing
     function isSel(path: string): bool { return root.selected[path] === true }

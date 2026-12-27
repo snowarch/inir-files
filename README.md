@@ -32,6 +32,7 @@ Files follows the UI language selected in iNiR Settings when one is explicitly s
 iNiR Files is a companion app of [iNiR](https://inir.space), not a hard-coupled shell panel:
 
 - **Live visual sync:** Watches iNiR's generated `app-palette.json`, `app-look.json` and `theme-meta.json` (and falls back cleanly to neutral graphite + blue accent when run without iNiR). Scheme, wallpaper tint strength, font family, title/mono fonts, scale and corner rounding update live with zero restart.
+- **The family's own style:** Files opens dressed as the iNiR family in use (Material, iRiS, Waffle, NiHiL or ANSi) and changes with it live: colours, shapes, typeface, icons and controls. **Settings → Style** keeps one of the five whatever the desktop wears.
 - **Wallpaper integration:** Sets any image or video directly as the desktop wallpaper over iNiR's IPC.
 - **Shared runtime:** Runs exclusively on `qs-rs`, the iNiR QML runtime, serves `org.freedesktop.FileManager1` on D-Bus for "Show in folder", and ships a native `org.freedesktop.impl.portal.FileChooser` backend (toggleable in Settings with automatic backup and restore of your previous picker) for Open/Save dialogs in Discord, Firefox, Chrome and Electron apps.
 
@@ -103,7 +104,9 @@ Use the arrows and Enter to inspect a folder or reveal a file. Backspace or Alt+
 
 ### Search behavior
 
-Name search is case- and accent-insensitive, with exact names and stems ahead of prefixes, word starts, substrings and fuzzy matches. Wildcards support `*` and `?`. Recursive searches skip heavy build and cache directories by default; enable **Heavy folders** to include them. Hidden entries follow the window's hidden-files setting. The indexed scope uses the existing plocate database for filenames; choose Home or a folder to search file contents with ripgrep. Name search retains up to 3,000 best matches by relevance. Content search is limited to 3,000 matches.
+Name search is case- and accent-insensitive: exact names first, then prefixes, word starts, substrings and, last, initials and slips of the finger. Words may also name the folders above, a word after `-` is left out, and `*` and `?` are wildcards. The core ranks everything and answers with the best 2,000, so a sort or a filter never works on a partial list.
+
+One row chooses where to look (this folder, Home or everywhere), whether to look inside files, and the kind, date and size; **More search options** holds this folder only, hidden files, caches and dependencies, recent searches and the order. *Everywhere* uses the existing plocate database for filenames. Text search reads plain text, PDF, OpenDocument, Office and EPUB files with ripgrep. `Ctrl+K` also finds files of your home by name.
 
 Use Up/Down to select a result, Enter to open it, Ctrl+Enter to open its folder in a new tab, and Alt+Enter to reveal it in its folder. Escape clears the query, then closes search.
 
@@ -113,7 +116,7 @@ Use Up/Down to select a result, Enter to open it, Ctrl+Enter to open its folder 
 |---|---|
 | `Ctrl+K` / `Ctrl+P` | Command & Jump Palette (`Enter` open, `Ctrl+Enter` new tab, `Alt+Enter` new tiled window) |
 | `Ctrl+/` | Filter the current listing by name |
-| `Ctrl+F` | Search by name, wildcard or file contents (`ripgrep`); choose folder, subfolders, Home or indexed locations; filter by type, modified date and size; order results |
+| `Ctrl+F` | Search by name, wildcard or file contents (`ripgrep`); choose this folder, Home or everywhere; filter by kind, date and size; order results |
 | `Ctrl+Shift+U` | Multi-core Disk Space Analyzer with drill-down and trash |
 | `Ctrl+1` / `2` / `3` / `4` | Grid, List, Miller Columns, full-bleed Gallery (remembered per folder) |
 | `Space` | Full-window Quick Look (`PageDown`/`PageUp` for PDF pages) |

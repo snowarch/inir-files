@@ -47,7 +47,7 @@ Item {
         switch (key) {
         case "size": return root.dir ? (root.items >= 0 ? Fmt.items(root.items) : "") : Fmt.size(root.size)
         case "mtime": return Fmt.when(root.mtime)
-        case "kind": return root.comment.length > 0 ? root.comment : root.model.kind
+        case "kind": return Theme.say(root.comment.length > 0 ? root.comment : root.model.kind)
         case "origin": return Fmt.pretty(Fmt.parent(root.origin))
         case "deleted": return Fmt.when(root.deleted)
         case "where": {
@@ -65,7 +65,9 @@ Item {
     }
 
     Rectangle {
-        readonly property real r: Theme.dp(root.compact ? 4 : 8)
+        readonly property real r: Theme.round(root.compact ? 4 : 8)
+        // The chosen row's mark in the families that draw one at its start.
+        Rectangle { visible: root.chosen && (Theme.waffle || Theme.boxed); anchors.verticalCenter: parent.verticalCenter; width: Theme.dp(Theme.waffle ? 3 : 2); height: Theme.waffle ? Math.min(Theme.dp(16), parent.height * 0.5) : parent.height; radius: Theme.waffle ? width / 2 : 0; color: Theme.accent }
         anchors.fill: parent
         anchors.leftMargin: Theme.dp(6)
         anchors.rightMargin: Theme.dp(6)
@@ -120,7 +122,7 @@ Item {
                 anchors.leftMargin: Theme.dp(root.compact ? 8 : 12)
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.dp(8)
-                anchors.verticalCenter: parent.verticalCenter
+                y: Math.round((parent.height - height) / 2)
                 sourceComponent: root.searchResult ? searchWords : plainName
             }
             Component {
@@ -156,7 +158,7 @@ Item {
                         active: root.folder.content && root.snippet.length > 0
                         visible: active
                         sourceComponent: MatchText {
-                            value: I18n.tr("Line %1", Fmt.num(root.model.line, 0)) + " · " + root.snippet
+                            value: (root.model.line > 0 ? I18n.tr("Line %1", Fmt.num(root.model.line, 0)) + " · " : "") + root.snippet
                             query: root.folder.query
                             literal: true
                             selected: root.chosen

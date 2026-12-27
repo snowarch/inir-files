@@ -102,7 +102,7 @@ Item {
     }))
     readonly property var shares: (root.places.network ?? []).map(n => ({
         path: n.path, name: Fmt.share(n), glyph: n.kind === "phone" ? "smartphone" : n.fstype === "sftp" || n.fstype === "fuse.sshfs" ? "dns" : "lan",
-        kind: "share", mounted: true, removable: true, server: n.kind !== "phone",
+        kind: "share", mounted: n.mounted !== false, fixed: n.fixed === true, removable: true, server: n.kind !== "phone",
         meter: n.size > 0 ? 1 - n.free / n.size : -1, detail: n.size > 0 ? I18n.tr("%1 free of %2", Fmt.size(n.free), Fmt.size(n.size)) : n.fstype
     }))
 
@@ -119,8 +119,8 @@ Item {
     function open(item: var, newTab: bool): void {
         if (item.kind === "localsend") { root.browser.actions.openLocalSend([]); return }
         if (item.kind === "connect" || item.remote) { root.browser.actions.connect(item.remote ? item.path : "", newTab); return }
-        if (item.kind === "device" && !item.mounted) {
-            Core.call("mount", { device: item.device }, r => {
+        if ((item.kind === "device" || item.kind === "share") && !item.mounted) {
+            Core.call("mount", { device: item.device ?? "", path: item.path }, r => {
                 if (!r.ok) { Toast.fail(I18n.tr("Could not mount: %1", r.error)); return }
                 Core.refreshPlaces()
                 if (r.path) newTab ? root.browser.newTab(r.path) : root.folder.go(r.path)
@@ -197,7 +197,7 @@ Item {
             return 0
         }
         width: parent ? parent.width : 0
-        height: Theme.dp(place.it.meter >= 0 ? 48 : 36)
+        height: Theme.dp(place.it.meter >= 0 ? 42 : 36)
         z: place.lifted ? 2 : 0
         transform: Translate {
             y: place.lifted ? reorder.translation.y : place.shift
@@ -209,8 +209,17 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: Theme.dp(8)
             anchors.rightMargin: Theme.dp(8)
-            radius: Theme.round(8)
-            color: place.lifted ? Theme.raised : place.dropping ? Theme.selectionHover : place.current ? Theme.accentPlate : placeMouse.pressed ? Theme.fillPress : rowHover.hovered && place.pointerMoved ? Theme.fill : "transparent"
+            // A full pill in Material and NiHiL, a mark at its start in Waffle, ink on a quiet plate in iRiS.
+            radius: Theme.material || Theme.nihil ? Theme.pill(Theme.dp(36)) : Theme.round(8)
+            Rectangle {
+                visible: Theme.waffle && place.current
+                y: Math.round(Theme.dp(17) - height / 2)
+                width: Theme.dp(3)
+                height: Theme.dp(16)
+                radius: width / 2
+                color: Theme.accent
+            }
+            color: place.lifted ? Theme.raised : place.dropping ? Theme.selectionHover : place.current ? Theme.plate : placeMouse.pressed ? Theme.fillPress : rowHover.hovered && place.pointerMoved ? Theme.fill : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         }
         // Where a dropped folder joins the bookmarks.
@@ -219,7 +228,7 @@ Item {
             x: Theme.dp(16)
             width: parent.width - Theme.dp(32)
             height: Theme.dp(2)
-            radius: height / 2
+            radius: Theme.pill(height)
             y: root.insertAt === place.index ? -height / 2 : parent.height - height / 2
             color: Theme.accent
         }
@@ -230,8 +239,8 @@ Item {
             name: place.it.glyph
             size: Theme.dp(19)
             fill: place.current || place.full ? 1 : 0
-            color: place.current ? Theme.accentInk : place.it.tint ? (Theme.tints[place.it.tint] ?? Theme.inkNav) : Theme.inkNav
-            opacity: place.it.missing || (place.it.kind === "device" && !place.it.mounted) ? 0.55 : 1
+            color: place.current ? Theme.plateInk : place.it.tint ? (Theme.tints[place.it.tint] ?? Theme.inkNav) : Theme.inkNav
+            opacity: place.it.missing || place.it.mounted === false ? 0.55 : 1
         }
         Txt {
             anchors.left: placeGlyph.right
@@ -242,7 +251,7 @@ Item {
             text: place.it.name
             size: Theme.row
             strong: place.current
-            color: place.current ? Theme.accentInk : Theme.inkNav
+            color: place.current ? Theme.plateInk : Theme.inkNav
             opacity: place.it.missing ? 0.6 : 1
         }
         Meter {
@@ -251,7 +260,7 @@ Item {
             anchors.leftMargin: Theme.dp(11)
             anchors.right: tail.left
             anchors.rightMargin: Theme.dp(6)
-            y: Theme.dp(31)
+            y: Theme.dp(30)
             height: Theme.dp(3)
             value: Math.max(0, place.it.meter ?? 0)
         }
@@ -270,15 +279,15 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(height, countText.implicitWidth + Theme.dp(12))
                 height: Theme.dp(20)
-                radius: height / 2
-                color: place.current ? Theme.alpha(Theme.accentInk, 0.16) : Theme.fillHover
+                radius: Theme.pill(height)
+                color: place.current ? Theme.alpha(Theme.plateInk, 0.16) : Theme.fillHover
                 Txt {
                     id: countText
                     anchors.centerIn: parent
                     text: Fmt.num(place.it.count ?? 0, 0)
                     size: Theme.caption
                     strong: true
-                    color: place.current ? Theme.accentInk : Theme.ink2
+                    color: place.current ? Theme.plateInk : Theme.ink2
                 }
             }
             Act {
@@ -293,7 +302,7 @@ Item {
             }
             Act {
                 id: ejectAct
-                visible: (place.it.kind === "device" && place.it.mounted && !place.it.root && place.it.removable) || place.it.kind === "share"
+                visible: (place.it.kind === "device" && place.it.mounted && !place.it.root && place.it.removable) || place.it.kind === "share" && !place.it.fixed
                 anchors.verticalCenter: parent.verticalCenter
                 size: Theme.dp(24)
                 glyphSize: Theme.dp(16)
@@ -409,7 +418,7 @@ Item {
 
     function menuFor(it: var, index: int): var {
         const out = []
-        if (it.kind === "device" && !it.mounted) return [{ text: I18n.tr("Mount"), glyph: "hard_drive", run: () => root.open(it, false) }]
+        if (it.mounted === false) return [{ text: I18n.tr("Mount"), glyph: "hard_drive", run: () => root.open(it, false) }]
         out.push({ text: I18n.tr("Open in new tab"), glyph: "tab", run: () => root.open(it, true) })
         if (it.kind === "localsend") return [
             { text: I18n.tr("Open LocalSend"), glyph: "wifi_tethering", run: () => root.browser.actions.openLocalSend([]) },
@@ -441,7 +450,7 @@ Item {
             } })
         }
         if (it.kind === "trash") out.push({ text: I18n.tr("Empty trash"), glyph: "delete_forever", danger: true, enabled: (it.count ?? 0) > 0, run: () => root.browser.actions.emptyTrash() })
-        if ((it.kind === "device" && !it.root) || it.kind === "share") {
+        if ((it.kind === "device" && !it.root) || it.kind === "share" && !it.fixed) {
             out.push({ separator: true })
             out.push({ text: it.server ? I18n.tr("Disconnect") : it.removable ? I18n.tr("Eject") : I18n.tr("Unmount"), glyph: "eject", run: () => root.eject(it) })
         }
@@ -453,16 +462,18 @@ Item {
     Item {
         id: top
         width: parent.width
-        height: Theme.dp(58)
+        height: Theme.dp(Theme.boxed ? 16 : 58)
         DragHandler {
             target: null
             onActiveChanged: if (active) root.browser.startSystemMove()
         }
         Row {
+            visible: !Theme.boxed
             x: Theme.dp(20)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.dp(10)
             Rectangle {
+                visible: !Theme.iris
                 anchors.verticalCenter: parent.verticalCenter
                 width: Theme.dp(28)
                 height: width
@@ -474,7 +485,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: I18n.tr("Files")
                 font.family: Theme.title
-                size: Theme.head
+                size: Theme.iris ? Theme.titleSize : Theme.head
                 strong: true
             }
         }

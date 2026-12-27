@@ -2,14 +2,15 @@ import QtQuick
 import qs.services
 import qs.kit
 
-// Search tools stay reachable in narrow tiles. The scope and progress remain visible even with a selection.
+// Under the search field, in one row: where to look, whether inside the files too, and what narrows it. What few
+// searches need waits behind the last button. How it goes stands at the far end.
 Item {
     id: root
     required property var browser
     readonly property var folder: root.browser.activePane ? root.browser.activePane.folder : null
     readonly property bool searching: !!root.folder && root.folder.mode === "search"
     readonly property bool shown: !!root.folder && (root.searching || root.browser.head.searchOpen)
-    implicitHeight: controls.height + summary.height + Theme.dp(18)
+    implicitHeight: controls.height + Theme.dp(14)
 
     readonly property var kinds: [
         { key: "", text: I18n.tr("All kinds"), glyph: "filter_list" },
@@ -36,26 +37,18 @@ Item {
         { key: 3, text: I18n.tr("100 MB–1 GB") },
         { key: 4, text: I18n.tr("1 GB or more") }
     ]
-    readonly property var scopes: [
-        { key: "folder", text: I18n.tr("This folder only"), glyph: "folder" },
-        { key: "recursive", text: I18n.tr("With subfolders"), glyph: "folder_open" },
-        { key: "home", text: I18n.tr("Home"), glyph: "home" },
-        { key: "indexed", text: I18n.tr("Everywhere indexed"), glyph: "travel_explore" }
-    ]
-    readonly property var orders: [
-        { key: "relevance", text: I18n.tr("Relevance"), glyph: "sort" },
-        { key: "name", text: I18n.tr("Name"), glyph: "sort_by_alpha" },
-        { key: "mtime", text: I18n.tr("Modified"), glyph: "schedule" },
-        { key: "size", text: I18n.tr("Size"), glyph: "straighten" },
-        { key: "kind", text: I18n.tr("Kind"), glyph: "category" },
-        { key: "ext", text: I18n.tr("Extension"), glyph: "label" }
-    ]
     readonly property var date: root.dates.find(d => d.key === root.folder?.dateFilter) ?? root.dates[0]
     readonly property var fileSize: root.sizes.find(d => d.key === root.folder?.sizeFilter) ?? root.sizes[0]
     readonly property var kind: root.kinds.find(k => k.key === root.folder?.kindFilter) ?? root.kinds[0]
-    readonly property var currentScope: root.scopes.find(s => s.key === root.folder?.scope) ?? root.scopes[1]
-    readonly property var order: root.orders.find(s => s.key === root.folder?.searchSortKey) ?? root.orders[0]
-    readonly property string scopePath: root.folder?.searchRoot || Core.home
+
+    // The place the search starts from, by the name its tab has.
+    readonly property string from: root.searching ? root.folder.searchOrigin : root.folder?.place ?? ""
+    readonly property bool homely: root.from.endsWith(":") || root.from === Core.home
+    readonly property string scope: root.searching ? root.folder.scope : root.browser.searchScope
+    readonly property string here: {
+        const name = root.from === "/" ? I18n.tr("Computer") : Fmt.name(root.from)
+        return name.length > 22 ? name.slice(0, 21) + "…" : name
+    }
 
     function choose(options: var, value: var, action: var, at: Item): void {
         root.browser.menus.openAt(options.map(o => ({
@@ -66,154 +59,119 @@ Item {
     Flow {
         id: controls
         x: Theme.dp(16)
-        y: Theme.dp(4)
+        y: Theme.dp(2)
         width: Math.max(0, root.width - Theme.dp(32))
-        spacing: Theme.dp(8)
+        spacing: Theme.dp(6)
         Segments {
-            height: Theme.dp(32)
-            value: root.folder?.content ? "content" : "name"
-            options: [
-                { value: "name", text: I18n.tr("Names"), tip: I18n.tr("Search names") },
-                { value: "content", text: I18n.tr("Contents"), tip: I18n.tr("Search inside files") }
-            ]
-            onChosen: value => { if (root.folder) root.folder.content = value === "content" }
+            height: Theme.dp(30)
+            small: true
+            value: root.scope === "indexed" ? "indexed" : root.scope === "home" || root.homely ? "home" : "recursive"
+            options: (root.homely ? [] : [{ value: "recursive", text: root.here }]).concat([
+                { value: "home", text: I18n.tr("Home") },
+                { value: "indexed", text: I18n.tr("Everywhere") }
+            ])
+            onChosen: value => root.folder?.setScope(value)
         }
         Pill {
-            id: scope
             compact: true
-            height: Theme.dp(32)
-            glyph: root.currentScope.glyph
-            text: root.currentScope.text
-            dropdown: true
-            onClicked: {
-                const f = root.folder
-                if (f) root.choose(root.scopes, f.scope, v => f.setScope(v), scope)
-            }
+            height: Theme.dp(30)
+            glyph: root.folder?.content ? "check" : "manage_search"
+            text: I18n.tr("Inside files")
+            kind: root.folder?.content ? "selected" : "quiet"
+            onClicked: if (root.folder) { root.folder.content = !root.folder.content; root.browser.head.refocus() }
         }
         Pill {
             id: types
             compact: true
-            height: Theme.dp(32)
-            glyph: root.kind.glyph
-            text: root.kind.key ? root.kind.text : I18n.tr("File type")
+            height: Theme.dp(30)
+            text: root.kind.key ? root.kind.text : I18n.tr("Kind")
             kind: root.kind.key ? "selected" : "quiet"
             dropdown: true
-            onClicked: {
-                const f = root.folder
-                if (f) root.choose(root.kinds, f.kindFilter, v => f.filterKind(v), types)
-            }
+            onClicked: root.choose(root.kinds, root.folder?.kindFilter, v => root.folder.filterKind(v), types)
         }
         Pill {
             id: dates
             compact: true
-            height: Theme.dp(32)
-            glyph: "event"
+            height: Theme.dp(30)
             text: root.date.key ? root.date.text : I18n.tr("Modified")
             kind: root.date.key ? "selected" : "quiet"
             dropdown: true
-            onClicked: {
-                const f = root.folder
-                if (f) root.choose(root.dates, f.dateFilter, v => f.filterDate(v), dates)
-            }
+            onClicked: root.choose(root.dates, root.folder?.dateFilter, v => root.folder.filterDate(v), dates)
         }
         Pill {
             id: sizes
             compact: true
-            height: Theme.dp(32)
-            glyph: "straighten"
+            height: Theme.dp(30)
             text: root.fileSize.key ? root.fileSize.text : I18n.tr("Size")
             kind: root.fileSize.key ? "selected" : "quiet"
             dropdown: true
-            onClicked: {
-                const f = root.folder
-                if (f) root.choose(root.sizes, f.sizeFilter, v => f.filterSize(v), sizes)
-            }
-        }
-        Pill {
-            id: order
-            compact: true
-            height: Theme.dp(32)
-            glyph: root.folder?.searchDesc ? "arrow_downward" : "arrow_upward"
-            text: root.order.text
-            dropdown: true
-            onClicked: root.browser.menus.openAt(root.browser.actions.sortEntries(), order, true)
-        }
-        Pill {
-            visible: root.folder?.recursive ?? false
-            compact: true
-            height: Theme.dp(32)
-            glyph: root.folder?.includeHeavy ? "check" : "filter_alt"
-            text: I18n.tr("Heavy folders")
-            kind: root.folder?.includeHeavy ? "selected" : "quiet"
-            onClicked: root.folder?.setHeavy(!root.folder.includeHeavy)
+            onClicked: root.choose(root.sizes, root.folder?.sizeFilter, v => root.folder.filterSize(v), sizes)
         }
         Act {
             visible: root.folder?.hasSearchFilters ?? false
             keyboard: true
-            size: Theme.dp(32)
+            size: Theme.dp(30)
+            glyphSize: Theme.dp(17)
             glyph: "filter_alt_off"
             tip: I18n.tr("Clear filters")
-            onClicked: root.folder?.clearSearchFilters()
+            onClicked: { root.folder?.clearSearchFilters(); root.browser.head.typed() }
+        }
+        Act {
+            id: tuning
+            keyboard: true
+            size: Theme.dp(30)
+            glyphSize: Theme.dp(17)
+            glyph: "tune"
+            tip: I18n.tr("More search options")
+            onClicked: {
+                const f = root.folder
+                if (!f) return
+                root.browser.menus.openAt([
+                    root.homely ? null : { text: I18n.tr("Only this folder"), glyph: "folder", checked: root.scope === "folder", run: () => f.setScope(root.scope === "folder" ? "recursive" : "folder") },
+                    { text: I18n.tr("Hidden files"), glyph: "visibility", checked: Prefs.get("hidden") === true, run: () => Prefs.set("hidden", !Prefs.get("hidden")) },
+                    { text: I18n.tr("Caches and dependencies"), glyph: "deployed_code", checked: f.includeHeavy, run: () => f.setHeavy(!f.includeHeavy) },
+                    { separator: true },
+                    { text: I18n.tr("Recent searches"), glyph: "schedule", enabled: Prefs.recall("searches", []).length > 0, sub: root.browser.head.pastWords() },
+                    { text: I18n.tr("Sort by"), glyph: "sort", sub: root.browser.actions.sortEntries() }
+                ], tuning, true)
+            }
         }
     }
 
     Row {
-        id: summary
-        anchors.top: controls.bottom
-        anchors.topMargin: Theme.dp(8)
-        x: Theme.dp(16)
-        width: Math.max(0, root.width - Theme.dp(32))
-        height: Theme.dp(28)
-        spacing: Theme.dp(8)
-        Glyph {
-            anchors.verticalCenter: parent.verticalCenter
-            name: "folder_open"
-            size: Theme.dp(16)
-            color: Theme.ink2
-        }
+        id: state
+        // Opacity and not visible: a hidden row has no width to measure the room with.
+        readonly property bool fits: controls.childrenRect.height <= Theme.dp(32) && controls.childrenRect.width + state.implicitWidth + Theme.dp(48) < root.width
+        opacity: root.searching && root.folder.asked && state.fits ? 1 : 0
+        enabled: state.opacity > 0
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.dp(16)
+        y: controls.y
+        height: Theme.dp(30)
+        spacing: Theme.dp(4)
         Txt {
-            id: location
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, summary.width - Theme.dp(24) - (state.visible ? state.width + Theme.dp(8) : 0) - (searchAction.visible ? searchAction.width + Theme.dp(8) : 0))
-            text: root.folder?.scope === "indexed" ? I18n.tr("Indexed locations") : I18n.tr("In %1", Fmt.pretty(root.scopePath))
-            elide: Text.ElideMiddle
             size: Theme.small
-            color: Theme.ink2
-        }
-        Txt {
-            id: state
-            visible: root.searching && !!root.folder?.query
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, summary.width * 0.58)
-            elide: Text.ElideRight
-            size: Theme.small
-            color: root.folder?.searchError || root.folder?.searchSkipped || root.folder?.searchLimited ? Theme.warning : Theme.ink2
+            font.features: { "tnum": 1 }
+            color: root.folder?.searchError || root.folder?.searchSkipped ? Theme.warning : Theme.ink2
             text: {
                 const f = root.folder
                 if (!root.searching || !f) return ""
                 const count = I18n.n("%1 result", "%1 results", f.model.count)
-                if (f.searching) return I18n.tr("%1 · still searching", count)
-                if (f.searchError) return Errors.text(f.searchError) + " · " + count
-                if (f.searchLimited) return I18n.tr("Result limit reached · %1", count)
+                if (f.searchError) return Errors.text(f.searchError)
+                if (f.searchLimited) return I18n.tr("First %1", Fmt.num(f.model.count, 0))
                 if (f.searchSkipped) return I18n.tr("Some locations skipped · %1", count)
-                if (f.searchStopped) return I18n.tr("Search stopped") + " · " + count
                 return count
             }
         }
         Act {
-            id: searchAction
-            visible: root.searching && !!root.folder?.query
             keyboard: true
             anchors.verticalCenter: parent.verticalCenter
             size: Theme.dp(28)
             glyphSize: Theme.dp(17)
             glyph: root.folder?.searching ? "stop_circle" : "refresh"
             tip: root.folder?.searching ? I18n.tr("Stop search") : I18n.tr("Search again")
-            onClicked: {
-                if (root.folder.searching) root.folder.pauseSearch()
-                else root.folder.runSearch()
-            }
+            onClicked: { if (root.folder.searching) root.folder.pauseSearch(); else root.folder.runSearch() }
         }
     }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
 }

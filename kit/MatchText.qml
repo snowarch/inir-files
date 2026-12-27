@@ -12,13 +12,14 @@ Txt {
     wrapMode: Text.NoWrap
     clip: true
     elide: root.query ? Text.ElideNone : root.elideMode
-    readonly property color mark: Theme.mix(Theme.canvas, Theme.accent, root.selected ? (Theme.light ? 0.38 : 0.48) : (Theme.light ? 0.27 : 0.33))
+    readonly property string mark: "color:" + Theme.accentInk + ";font-weight:700"
     TextMetrics {
         id: measure
         font: root.font
         text: root.value
         elide: root.elideMode
-        elideWidth: Math.max(0, root.width - Theme.dp(2))
+        // The bold letters run a little wider than the measure.
+        elideWidth: Math.max(0, root.width * 0.97 - Theme.dp(2))
     }
     function escaped(s: string): string {
         return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/ /g, "&nbsp;")
@@ -38,28 +39,20 @@ Txt {
             for (let n = 0; n < f.length; n++) positions.push(i)
         }
         const marked = Array(chars.length).fill(false)
-        const terms = root.literal ? [needle] : needle.split(/[\s*?]+/).filter(t => t)
-        let matches = 0
+        // The words as the core reads them: "quoted" ones whole, -left out ones nowhere, * and ? any letters.
+        const terms = (needle.match(/-?"[^"]*"?|\S+/g) ?? []).filter(t => t[0] !== "-" || t.length === 1)
+            .reduce((all, t) => all.concat(t[0] === '"' ? [t.replace(/"/g, "")] : t.split(/[*?]+/)), []).filter(t => t)
         for (const t of terms) {
             for (let from = 0, at = -1; (at = folded.indexOf(t, from)) >= 0; from = at + t.length) {
                 for (let i = at; i < at + t.length; i++) marked[positions[i]] = true
-                matches++
             }
-        }
-        if (!root.literal && !matches && terms.length === 1 && needle.length >= 3 && !/[\s*?.]/.test(needle)) {
-            let at = 0
-            const hits = []
-            for (let i = 0; i < folded.length && at < needle.length; i++) {
-                if (folded[i] === needle[at]) { hits.push(positions[i]); at++ }
-            }
-            if (at === needle.length) for (const i of hits) marked[i] = true
         }
         for (let i = 1; i < chars.length; i++)
             if (/[̀-ͯ]/.test(chars[i]) && marked[i - 1]) marked[i] = true
         let out = "", active = false
         for (let i = 0; i < chars.length; i++) {
             if (marked[i] !== active) {
-                out += marked[i] ? '<span style="background-color:' + root.mark + '">' : '</span>'
+                out += marked[i] ? '<span style="' + root.mark + '">' : '</span>'
                 active = marked[i]
             }
             out += root.escaped(chars[i])

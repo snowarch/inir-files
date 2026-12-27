@@ -153,8 +153,10 @@ FocusScope {
             Rectangle {
                 id: bg
                 anchors.fill: parent
-                radius: Theme.round(14)
+                radius: Theme.boxed ? Theme.boxRadius : Theme.round(14)
                 color: Theme.raised
+                border.width: Theme.rim.a > 0 ? 1 : 0
+                border.color: Theme.rim
             }
             MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
             Column {

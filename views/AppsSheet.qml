@@ -78,7 +78,7 @@ Sheet {
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.radius
-                    color: row.on ? Theme.accentPlate : rowMouse.containsMouse ? Theme.fill : "transparent"
+                    color: row.on ? Theme.plate : rowMouse.containsMouse ? Theme.fill : "transparent"
                 }
                 Image {
                     id: icon
@@ -98,7 +98,7 @@ Sheet {
                     anchors.right: tag.left
                     anchors.rightMargin: Theme.dp(8)
                     anchors.verticalCenter: parent.verticalCenter
-                    Txt { width: parent.width; text: row.modelData.name; strong: row.on; color: row.on ? Theme.accentInk : Theme.ink }
+                    Txt { width: parent.width; text: row.modelData.name; strong: row.on; color: row.on ? Theme.plateInk : Theme.ink }
                     Txt { width: parent.width; visible: text.length > 0; text: row.modelData.generic ?? ""; size: Theme.caption; color: Theme.ink3 }
                 }
                 Txt {

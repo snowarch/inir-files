@@ -5,7 +5,7 @@ import qs.services
 import qs.kit
 
 // Instant keyboard-first jump & command palette (Ctrl+K / Ctrl+P): fuzzy jump across places, bookmarks, drives,
-// recently visited folders, current folder entries and actions. Enter opens here, Ctrl+Enter in a new tab,
+// recently visited folders, current folder entries, actions, and what the home holds by that name. Enter opens here, Ctrl+Enter in a new tab,
 // Alt+Enter in a new tiled window (Niri / Umbriel).
 Item {
     id: root
@@ -14,6 +14,34 @@ Item {
     property int current: 0
     property string query: ""
     property var pool: []
+    // What the home holds by that name: asked of the core as the words settle, under what the pool answers at once.
+    property var found: []
+    property string token: ""
+    onQueryChanged: {
+        if (root.token.length > 0) Core.call("cancel", { token: root.token })
+        root.token = ""
+        const q = root.query.trim()
+        if (q.length < 2 || q.startsWith(">")) { root.found = []; look.stop() }
+        else look.restart()
+    }
+    Timer {
+        id: look
+        interval: 90
+        onTriggered: {
+            if (!root.shown) return
+            root.token = "palette-" + Math.random().toString(36).slice(2)
+            Core.call("search", { token: root.token, root: Core.home, query: root.query.trim(), hidden: false, content: false, recursive: true,
+                indexed: false, includeHeavy: false, kind: "", modifiedAfter: 0, minSize: 0, maxSize: 0, limit: 14, sort: "relevance", desc: false, visited: Prefs.recall("visited", []) })
+        }
+    }
+    Connections {
+        target: Core
+        enabled: root.token.length > 0
+        function onSearchBatch(b) {
+            if (b.token !== root.token || !b.entries) return
+            root.found = b.entries.map(e => ({ kind: "entry", found: true, title: e.name, detail: Fmt.pretty(Fmt.parent(e.path)), glyph: e.dir ? "folder" : "draft", path: e.path, entry: e, keys: "" }))
+        }
+    }
 
     anchors.fill: parent
     z: 860
@@ -31,6 +59,7 @@ Item {
     function close(): void {
         if (!root.shown) return
         root.shown = false
+        root.query = ""
         Qt.callLater(root.browser.focusPane)
     }
 
@@ -101,7 +130,7 @@ Item {
             addPlace(p, name, det, glyph, "drive", { device: d.device, mounted: mounted })
         }
         for (const n of Core.places.network ?? []) {
-            addPlace(n.path, Fmt.share(n), n.fstype ?? "", n.kind === "phone" ? "smartphone" : "lan", "place")
+            addPlace(n.path, Fmt.share(n), n.fstype ?? "", n.kind === "phone" ? "smartphone" : "lan", "drive", { mounted: n.mounted !== false })
         }
 
         // 4. Recently visited folders
@@ -168,7 +197,10 @@ Item {
             ranked.push({ item: it, score: s * 10 + bias, order: i })
         }
         ranked.sort((a, b) => a.score - b.score || a.order - b.order)
-        return ranked.slice(0, 36).map(r => r.item)
+        const out = ranked.slice(0, 36).map(r => r.item)
+        const has = {}
+        for (const it of out) if (it.path) has[it.path] = true
+        return out.concat(root.found.filter(f => !has[f.path]))
     }
     onMatchesChanged: root.current = 0
 
@@ -180,7 +212,7 @@ Item {
         if (it.kind === "command") { it.run(); return }
         if (it.remote) { b.actions.connect(it.path, mode === "tab"); return }
         if (it.kind === "drive" && !it.mounted) {
-            Core.call("mount", { device: it.device }, r => {
+            Core.call("mount", { device: it.device ?? "", path: it.path }, r => {
                 if (!r.ok) { Toast.fail(I18n.tr("Could not mount: %1", r.error)); return }
                 Core.refreshPlaces()
                 if (r.path) {
@@ -189,6 +221,11 @@ Item {
                     else if (pane) pane.folder.go(r.path)
                 }
             })
+            return
+        }
+        if (it.found && !it.entry.dir && mode !== "here") {
+            if (mode === "tab") b.newTab(Fmt.parent(it.path), [it.path])
+            else b.newWindow(Fmt.parent(it.path))
             return
         }
         if (it.kind === "entry" && !it.entry.dir) {
@@ -332,7 +369,7 @@ Item {
                     width: list.width
                     height: Theme.dp(40)
                     radius: Theme.round(10)
-                    color: row.active ? Theme.accentPlate : rowHit.containsMouse ? Theme.fill : "transparent"
+                    color: row.active ? Theme.plate : rowHit.containsMouse ? Theme.fill : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
 
                     Glyph {
@@ -342,7 +379,7 @@ Item {
                         name: row.modelData.glyph
                         size: Theme.dp(18)
                         fill: row.active ? 1 : 0
-                        color: row.active ? Theme.accentInk : Theme.ink2
+                        color: row.active ? Theme.plateInk : Theme.ink2
                     }
                     Txt {
                         id: rTitle
@@ -354,7 +391,7 @@ Item {
                         text: row.modelData.title
                         size: Theme.row
                         strong: row.active
-                        color: row.active ? Theme.accentInk : Theme.ink
+                        color: row.active ? Theme.plateInk : Theme.ink
                         elide: Text.ElideMiddle
                     }
                     Row {
@@ -368,7 +405,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.detail ?? ""
                             size: Theme.small
-                            color: row.active ? Theme.accentInk : Theme.ink3
+                            color: row.active ? Theme.plateInk : Theme.ink3
                             width: Math.min(implicitWidth, Theme.dp(200))
                             elide: Text.ElideMiddle
                             horizontalAlignment: Text.AlignRight
@@ -378,7 +415,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.keys ?? ""
                             size: Theme.caption
-                            color: row.active ? Theme.accentInk : Theme.ink3
+                            color: row.active ? Theme.plateInk : Theme.ink3
                         }
                     }
                     MouseArea {

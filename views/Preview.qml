@@ -189,7 +189,7 @@ Item {
         Column {
             id: col
             x: Theme.dp(18)
-            y: Theme.dp(18)
+            y: Theme.dp(Theme.boxed ? 4 : 18)
             width: flick.width - Theme.dp(36)
             spacing: Theme.dp(14)
 
@@ -261,8 +261,8 @@ Item {
                 spacing: Theme.dp(6)
                 readonly property var targets: root.list.length > 0 ? root.list : root.here ? [root.here] : []
                 Pill {
-                    kind: "solid"
-                    glyph: "open_in_new"
+                    kind: root.list.length === 0 ? "quiet" : "solid"
+                    glyph: root.list.length === 0 ? "terminal" : "open_in_new"
                     text: root.list.length === 0 ? I18n.tr("Terminal here") : I18n.tr("Open")
                     onClicked: root.list.length === 0 ? root.browser.actions.terminal(root.herePath) : root.browser.actions.open(root.pane, root.list)
                 }
@@ -307,7 +307,7 @@ Item {
                         }
                         Txt {
                             visible: !parent.head
-                            width: parent.width * 0.36
+                            width: parent.width * 0.32
                             height: Theme.dp(22)
                             text: parent.modelData.key ?? ""
                             color: Theme.ink3
@@ -316,7 +316,7 @@ Item {
                         Txt {
                             id: value
                             visible: !parent.head
-                            x: parent.width * 0.36 + Theme.dp(8)
+                            x: parent.width * 0.32 + Theme.dp(6)
                             y: Theme.dp(3)
                             width: parent.width - x
                             text: parent.modelData.value ?? ""

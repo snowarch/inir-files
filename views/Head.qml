@@ -14,6 +14,8 @@ Item {
     // instead of hiding view switching inside More.
     readonly property bool compact: root.width < Theme.dp(620) || (root.searchOpen && root.width < Theme.dp(760))
     readonly property bool searchTight: root.searchOpen && root.width < Theme.dp(620)
+    // Under this the path would have no room left: sorting and a new tab wait in More.
+    readonly property bool cramped: root.width < Theme.dp(520)
     readonly property var viewOrder: ["grid", "list", "columns", "gallery"]
     function viewGlyph(mode: string): string {
         return ({ grid: "grid_view", list: "view_list", columns: "view_column", gallery: "photo_library" })[mode] ?? "grid_view"
@@ -37,34 +39,49 @@ Item {
             search.input.cursorPosition = search.text.length
         })
     }
+    // The folder stays on screen until there is something to look for.
     function focusSearch(): void {
         root.searchOpen = true
-        if (root.folder) root.folder.beginSearch()
         search.focusAll()
         Qt.callLater(() => { if (root && root.searchOpen && !search.input.activeFocus) search.focusAll() })
+    }
+    // Emptied, the search gives the folder back and the field stays for the next words.
+    property bool holding: false
+    function typed(): void {
+        const f = root.folder
+        if (!f) return
+        if (search.text.trim().length > 0 || f.hasSearchFilters) f.search(search.text, false)
+        else if (f.mode === "search") {
+            root.holding = true
+            f.stopSearch(true)
+            root.holding = false
+        }
     }
     function escapeSearch(): void {
         if (search.text.length > 0) {
             search.text = ""
-            root.folder?.search("", true)
+            root.typed()
             search.focusAll()
         } else root.clearSearch()
     }
     function appendQuery(value: string): void {
         search.text += value
-        root.folder?.search(search.text, false)
+        root.typed()
         search.input.forceActiveFocus()
         search.input.cursorPosition = search.text.length
     }
     function resultAction(action: string): void {
         const f = root.folder
-        if (!f || f.mode !== "search" || !f.query) return
+        if (!f || f.mode !== "search" || !f.asked) return
         f.search(search.text, true)
-        if (f.model.count === 0) return
+        // Enter before the answer waits for it: what is on screen still answers the words before.
+        root.waitingAction = f.searchStale ? action : ""
+        if (f.searchStale || f.model.count === 0) return
         const i = Math.max(0, f.current)
         f.only(i)
         const entry = f.all[i]
         if (!entry) return
+        root.keepWords()
         if (action === "location") {
             f.focusPath = entry.path
             f.go(Fmt.parent(entry.path))
@@ -73,7 +90,20 @@ Item {
             root.browser.newTab(entry.dir ? entry.path : Fmt.parent(entry.path), entry.dir ? [] : [entry.path])
         } else root.pane.openItem(i, false)
     }
+    // The words that led somewhere, newest first: Down in the empty field lists them.
+    function keepWords(): void {
+        const q = search.text.trim()
+        if (q.length > 0) Prefs.remember("searches", [q].concat(Prefs.recall("searches", []).filter(w => w !== q)).slice(0, 12))
+    }
+    function pastWords(): var {
+        const list = Prefs.recall("searches", [])
+        return list.map(w => ({ text: w, glyph: "schedule", run: () => { search.text = w; root.typed(); search.input.forceActiveFocus() } }))
+            .concat(list.length > 0 ? [{ separator: true }, { text: I18n.tr("Forget these searches"), glyph: "delete", run: () => Prefs.remember("searches", []) }] : [])
+    }
+    function refocus(): void { if (root.searchOpen) search.input.forceActiveFocus() }
+    property string waitingAction: ""
     function clearSearch(): void {
+        root.waitingAction = ""
         search.text = ""
         root.searchOpen = false
         if (root.folder && root.folder.mode === "search") root.folder.stopSearch(true)
@@ -92,15 +122,20 @@ Item {
     }
     function backspaceSearch(): void {
         search.text = search.text.slice(0, -1)
-        if (root.folder) root.folder.search(search.text, false)
+        root.typed()
         search.input.forceActiveFocus()
     }
     function editPath(): void { if (root.searchOpen) root.clearSearch(); path.edit() }
 
     Connections {
         target: root.folder
+        function onSearchShown() {
+            const action = root.waitingAction
+            root.waitingAction = ""
+            if (action.length > 0) Qt.callLater(root.resultAction, action)
+        }
         function onModeChanged() {
-            if (root.folder.mode !== "search" && root.searchOpen) { search.text = ""; root.searchOpen = false }
+            if (root.folder.mode !== "search" && root.searchOpen && !root.holding) { search.text = ""; root.searchOpen = false }
         }
     }
     onPaneChanged: {
@@ -145,7 +180,7 @@ Item {
         }
         Act {
             id: forwardAct
-            visible: !root.searchTight
+            visible: !root.searchTight && (!root.cramped || enabled)
             glyph: "arrow_forward"
             tip: I18n.tr("Forward")
             keys: "Alt+→"
@@ -185,12 +220,17 @@ Item {
         height: Theme.dp(36)
         radius: Theme.round(12)
         glyph: "search"
-        placeholder: root.folder && root.folder.content ? I18n.tr("Text inside files") : I18n.tr("Search names")
-        onEdited: if (root.folder) root.folder.search(search.text, false)
+        placeholder: root.folder && root.folder.content ? I18n.tr("Text inside files") : I18n.tr("Search")
+        onEdited: { root.waitingAction = ""; root.typed() }
         keyHandler: (key, modifiers) => {
             const f = root.folder
             if (!f) return false
             if (key === Qt.Key_Escape) { root.escapeSearch(); return true }
+            if (key === Qt.Key_Down && search.text.length === 0 && f.mode !== "search") {
+                const past = root.pastWords()
+                if (past.length > 0) root.browser.menus.openAt(past, search, true)
+                return true
+            }
             if (key === Qt.Key_Down || key === Qt.Key_Up) {
                 f.moveTo(f.current < 0 ? 0 : f.current + (key === Qt.Key_Down ? 1 : -1), false, false)
                 return true
@@ -253,7 +293,7 @@ Item {
         }
         Act {
             id: sortAct
-            visible: !root.searchOpen && (!root.folder || root.folder.mode !== "start")
+            visible: !root.searchOpen && !root.cramped && (!root.folder || root.folder.mode !== "start")
             anchors.verticalCenter: parent.verticalCenter
             glyph: "sort"
             tip: I18n.tr("Sort")
@@ -261,7 +301,7 @@ Item {
         }
         Act {
             id: newTabAct
-            visible: root.browser.tabs.length <= 1 && !root.browser.chooser && (!root.searchOpen || root.width >= Theme.dp(620))
+            visible: root.browser.tabs.length <= 1 && !root.cramped && !root.browser.chooser && (!root.searchOpen || root.width >= Theme.dp(620))
             anchors.verticalCenter: parent.verticalCenter
             glyph: "add"
             tip: I18n.tr("New tab")
@@ -277,7 +317,7 @@ Item {
         }
         Act {
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.browser.asideRoom && (!root.searchOpen || root.width >= Theme.dp(620))
+            visible: root.browser.asideRoom && root.folder?.mode !== "start" && (!root.searchOpen || root.width >= Theme.dp(620))
             glyph: "view_sidebar"
             tip: I18n.tr("Preview")
             keys: "Ctrl+I"

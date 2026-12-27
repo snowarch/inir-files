@@ -9,16 +9,20 @@ Item {
     implicitWidth: Theme.dp(40)
     implicitHeight: Theme.dp(24)
 
+    // ANSi writes it: [x].
+    Txt { visible: Theme.ansi; anchors.centerIn: parent; text: root.checked ? "[x]" : "[ ]"; strong: true; color: root.checked ? Theme.accent : Theme.ink2 }
     Inset {
+        visible: !Theme.ansi
         anchors.fill: parent
         radius: height / 2
         color: root.checked ? Theme.accent : Theme.inset
         Behavior on color { ColorAnimation { duration: Theme.fast } }
     }
     Rectangle {
+        visible: !Theme.ansi
         width: parent.height - Theme.dp(6)
         height: width
-        radius: width / 2
+        radius: Theme.ansi ? 0 : width / 2
         y: Theme.dp(3)
         x: root.checked ? parent.width - width - Theme.dp(3) : Theme.dp(3)
         color: root.checked ? Theme.inkAccent : (Theme.light ? "#ffffff" : Theme.mix(Theme.highest, Theme.ink, 0.35))

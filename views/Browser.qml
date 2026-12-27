@@ -44,8 +44,10 @@ FloatingWindow {
     readonly property Item stage: stageItem
     readonly property bool windowActive: stageItem.Window.active
     onWindowActiveChanged: {
-        if (root.windowActive) Core.focusBrowser(root)
-        else if (root.activePane?.folder.searching) root.activePane.folder.pauseSearch()
+        if (!root.windowActive) return
+        Core.focusBrowser(root)
+        // Nothing tells of a change made on a server from elsewhere: coming back to the window looks again.
+        for (const p of root.currentPage?.panes ?? []) if (p.folder.remote && p.folder.mode === "folder" && !p.folder.loading) p.folder.load(true)
     }
     property string searchScope: "recursive"
     property string searchOrder: "relevance"
@@ -72,7 +74,7 @@ FloatingWindow {
     readonly property bool railDocked: !root.narrow && Prefs.get("rail") === true
     property bool railOpen: false
     property real railWidth: Math.max(Theme.dp(170), Math.min(Theme.dp(340), Number(Prefs.recall("railWidth", Theme.dp(228))) || Theme.dp(228)))
-    readonly property bool asideRoom: stageItem.width - (root.railDocked ? root.railWidth : 0) - Theme.dp(root.searchingHere ? 300 : 240) >= Theme.dp(root.searchingHere ? 620 : 420)
+    readonly property bool asideRoom: stageItem.width - (root.railDocked ? root.railWidth : 0) - Theme.dp(root.searchingHere ? 300 : 240) >= Theme.dp(root.searchingHere ? 620 : 440)
     onNarrowChanged: root.railOpen = false
     function toggleRail(): void {
         if (root.narrow) root.railOpen = !root.railOpen
@@ -325,16 +327,27 @@ FloatingWindow {
         Rectangle {
             id: canvas
             anchors.left: railSlot.right
-            anchors.leftMargin: Math.max(0, Theme.dp(8) - railSlot.width)
+            // One sheet from edge to edge, a layer that meets the window's far corner, or a card with air all round.
+            readonly property real air: Theme.sheeted || Theme.waffle ? 0 : Theme.dp(Theme.boxed ? 10 : 8)
+            anchors.leftMargin: Theme.boxed ? Theme.dp(railSlot.width > 0 ? 4 : 10) : Math.max(0, canvas.air - railSlot.width)
             anchors.right: aside.left
-            anchors.rightMargin: Math.max(0, Theme.dp(8) - aside.width)
+            anchors.rightMargin: Theme.boxed ? Theme.dp(aside.width > 0 ? 4 : 10) : Math.max(0, canvas.air - aside.width)
             anchors.top: parent.top
-            anchors.topMargin: Theme.dp(8)
+            anchors.topMargin: Theme.waffle ? Theme.dp(8) : canvas.air
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: Theme.dp(8)
-            radius: Theme.corner
+            anchors.bottomMargin: canvas.air
+            radius: Theme.sheeted ? 0 : Theme.boxed ? Theme.boxRadius : Theme.corner
+            bottomLeftRadius: Theme.waffle ? 0 : radius
+            bottomRightRadius: Theme.waffle ? 0 : radius
+            topLeftRadius: Theme.waffle && railSlot.width === 0 ? 0 : radius
+            topRightRadius: Theme.waffle && aside.width === 0 ? 0 : radius
             color: Theme.canvas
+            border.width: Theme.waffle ? 1 : 0
+            border.color: Theme.line
             clip: true
+            // The hairlines that part one sheet.
+            Rectangle { visible: Theme.sheeted && railSlot.width > 0; width: 1; height: parent.height; color: Theme.line; z: 3 }
+            Rectangle { visible: Theme.sheeted && aside.width > 0; anchors.right: parent.right; width: 1; height: parent.height; color: Theme.line; z: 3 }
 
             TabStrip {
                 id: strip
@@ -515,6 +528,20 @@ FloatingWindow {
             }
         }
 
+        // ANSi's lines, over the panes and out of their clip: each names its pane.
+        Loader {
+            active: Theme.boxed
+            anchors.fill: canvas
+            sourceComponent: Box { title: root.currentPage?.title ?? ""; lit: root.windowActive }
+        }
+        Loader {
+            active: Theme.boxed && aside.width > Theme.dp(60)
+            anchors.fill: aside
+            anchors.margins: Theme.dp(10)
+            anchors.leftMargin: Theme.dp(6)
+            sourceComponent: Box { title: I18n.tr("Preview") }
+        }
+
         Aside {
             id: aside
             browser: root
@@ -544,7 +571,12 @@ FloatingWindow {
                 color: Theme.shadow
             }
             Rectangle { anchors.fill: parent; visible: root.narrow; color: Theme.rail }
-            Rail { id: rail; browser: root; anchors.fill: parent }
+            Rail { id: rail; browser: root; anchors.fill: parent; anchors.margins: Theme.boxed ? Theme.dp(10) : 0; anchors.rightMargin: Theme.boxed ? Theme.dp(6) : 0 }
+            Loader {
+                active: Theme.boxed
+                anchors.fill: rail
+                sourceComponent: Box { title: I18n.tr("Files") }
+            }
         }
         // Drag seam to resize the docked left sidebar; double-click resets to default width.
         MouseArea {

@@ -270,6 +270,17 @@ Item {
         if (dir.length === 0) return
         Core.call("mkdir", { dir: dir, name: I18n.tr("New folder"), admin: pane.folder.admin }, r => r.ok ? root.created(pane, r.path, true) : root.fail(r.error))
     }
+    // What is chosen goes into a folder made for it, which waits for its name.
+    function gather(pane: var): void {
+        const paths = pane.folder.chosenPaths()
+        const dir = root.here(pane)
+        if (dir.length === 0 || paths.length === 0) return
+        Core.call("mkdir", { dir: dir, name: I18n.tr("New folder"), admin: pane.folder.admin }, r => {
+            if (!r.ok) return root.fail(r.error)
+            root.created(pane, r.path, true)
+            root.job("move", { paths: paths, dest: r.path }, "")
+        })
+    }
     function newFile(pane: var, template: string): void {
         const dir = root.here(pane)
         if (dir.length === 0) return
@@ -387,7 +398,7 @@ Item {
     }
     function propertiesOf(paths: var): void { if (paths.length > 0) root.sheet(propertiesSheet, { paths: paths }) }
     function properties(pane: var): void { root.propertiesOf(root.chosenOrHere(pane)) }
-    function settings(): void { root.sheet(settingsSheet, {}) }
+    function settings(): void { root.sheet(settingsSheet, { browser: root.browser }) }
     function undo(): void { if (Undo.can) Undo.undo(root.browser) }
     function redo(): void { if (Undo.canRedo) Undo.redo(root.browser) }
     // One connection at a time: a second click on a server while the first waits does nothing.
@@ -508,7 +519,7 @@ Item {
     function moreEntries(pane: var, compact: bool): var {
         const page = root.browser.currentPage
         const start = pane && pane.folder.mode === "start"
-        const view = compact && !start ? [{ text: I18n.tr("View"), glyph: "grid_view", sub: root.viewEntries() }] : []
+        const view = compact && !start ? [{ text: I18n.tr("View"), glyph: "grid_view", sub: root.viewEntries() }, { text: I18n.tr("Sort"), glyph: "sort", sub: root.sortEntries() }] : []
         return view.concat([
             { text: I18n.tr("New folder"), glyph: "create_new_folder", keys: "Ctrl+Shift+N", enabled: root.here(pane).length > 0, run: () => root.newFolder(pane) },
             { text: I18n.tr("New tab"), glyph: "tab", keys: "Ctrl+T", run: () => root.browser.newTab(pane.folder.place) },
@@ -572,6 +583,7 @@ Item {
     function itemMenu(pane: var, x: real, y: real): void {
         const f = pane.folder
         const list = f.chosen()
+        root.menuSerial++
         if (list.length === 0) { root.backgroundMenu(pane, x, y); return }
         pane.activate()
         const one = list.length === 1 ? list[0] : null
@@ -585,8 +597,7 @@ Item {
             ], x, y)
             return
         }
-        root.withApps(list, (apps, conversion) => {
-            if (!root) return
+        const entries = (apps, conversion) => {
             const dirs = list.filter(e => e.dir)
             const archives = list.filter(e => e.kind === "archive")
             const writable = f.mode !== "folder" || f.writable
@@ -597,7 +608,9 @@ Item {
                 if (one) out.push({ text: I18n.tr("Open in new window"), glyph: "open_in_browser", run: () => root.browser.newWindow(one.path) })
             }
             if (dirs.length === 0 || one) out.push({ text: I18n.tr("Open with"), glyph: "apps", sub: root.openWithEntries(list, apps) })
-            if (one && !root.browser.chooser && !f.admin && conversion?.formats?.length > 0) out.push({ text: I18n.tr("Convert to…"), glyph: "transform", enabled: writable, run: () => root.sheet(convertSheet, { path: one.path, formats: conversion.formats, mediaKind: conversion.kind, canReplace: !one.link }) })
+            // While its formats are asked for, a file that can have some holds the row's place.
+            const formats = conversion?.formats ?? []
+            if (one && !one.dir && !root.browser.chooser && !f.admin && (formats.length > 0 || ["image", "video", "audio"].indexOf(one.kind) >= 0)) out.push({ text: I18n.tr("Convert to…"), glyph: "transform", enabled: writable && formats.length > 0, run: () => root.sheet(convertSheet, { path: one.path, formats: conversion.formats, mediaKind: conversion.kind, canReplace: !one.link }) })
             if (one && (one.kind === "image" || one.kind === "video")) out.push({ text: I18n.tr("Set as wallpaper"), glyph: "wallpaper", run: () => root.setWallpaper(one.path) })
             if (f.mode === "search" || f.mode === "recent" || f.mode === "start") out.push({ text: I18n.tr("Show in folder"), glyph: "folder_open", enabled: !!one, run: () => { f.focusPath = one.path; f.go(Fmt.parent(one.path)) } })
             out.push({ separator: true })
@@ -607,6 +620,7 @@ Item {
             const moveTo = root.sendEntries(pane, paths, "move"), copyTo = root.sendEntries(pane, paths, "copy")
             out.push({ text: I18n.tr("Move to"), glyph: "drive_file_move", enabled: writable && moveTo.length > 0, sub: moveTo })
             out.push({ text: I18n.tr("Copy to"), glyph: "folder_copy", enabled: copyTo.length > 0, sub: copyTo })
+            if (list.length > 1) out.push({ text: I18n.tr("New folder with these"), glyph: "create_new_folder", enabled: writable && f.mode === "folder", run: () => root.gather(pane) })
             out.push({ text: I18n.tr("Duplicate"), glyph: "file_copy", keys: "Ctrl+D", enabled: writable, run: () => root.duplicate(pane) })
             out.push({ text: I18n.tr("Make link"), glyph: "link", enabled: writable && f.mode === "folder", run: () => root.link(pane) })
             out.push({ separator: true })
@@ -626,9 +640,23 @@ Item {
             out.push({ text: I18n.tr("Delete forever"), glyph: "delete_forever", keys: "Shift+Delete", danger: true, enabled: writable, run: () => root.deleteForever(pane) })
             out.push({ separator: true })
             out.push({ text: I18n.tr("Properties"), glyph: "info", keys: "Alt+Enter", run: () => root.propertiesOf(paths) })
-            root.menus.open(out, x, y)
-        })
+            return out
+        }
+        // The menu never waits for the apps: late ones join "Open with" where it stands, and no row moves.
+        const asked = ++root.menuSerial
+        let opened = false
+        const show = (apps, conversion) => {
+            if (!root || asked !== root.menuSerial || opened && !root.menus.visible) return
+            if (opened) { root.menus.refresh(entries(apps, conversion)); return }
+            opened = true
+            root.menus.open(entries(apps, conversion), x, y)
+        }
+        menuWait.show = () => { if (!opened) show([], null) }
+        menuWait.restart()
+        root.withApps(list, show)
     }
+    property int menuSerial: 0
+    Timer { id: menuWait; property var show: null; interval: 90; onTriggered: show() }
     function placeMenu(path: string, x: real, y: real): void {
         const real = !path.endsWith(":")
         root.menus.open([

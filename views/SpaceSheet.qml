@@ -284,12 +284,12 @@ Sheet {
                     anchors.bottomMargin: Theme.dp(6)
                     width: parent.width - Theme.dp(20)
                     height: Theme.dp(3)
-                    radius: height / 2
+                    radius: Theme.pill(height)
                     color: Theme.fill
                     Rectangle {
                         height: parent.height
                         width: row.barFrac > 0 ? Math.max(height, parent.width * row.barFrac) : 0
-                        radius: height / 2
+                        radius: Theme.pill(height)
                         color: row.index === 0 ? Theme.accent : Theme.alpha(Theme.accent, row.index < 3 ? 0.72 : 0.45)
                         Behavior on width { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
                     }

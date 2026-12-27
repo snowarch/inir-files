@@ -77,7 +77,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         height: Theme.dp(26)
         width: pillRow.width + Theme.dp(18)
-        radius: height / 2
+        radius: Theme.pill(height)
         color: pillMouse.containsMouse || root.open ? Theme.fillHover : Theme.fill
         Row {
             id: pillRow

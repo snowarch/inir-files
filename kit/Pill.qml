@@ -26,19 +26,21 @@ Item {
         visible: root.activeFocus
         anchors.fill: parent
         anchors.margins: -Theme.dp(3)
-        radius: height / 2
+        radius: Theme.pill(height)
         color: "transparent"
         border.width: Math.max(1, Theme.dp(2))
         border.color: Theme.accent
     }
 
-    readonly property color base: root.kind === "solid" ? Theme.accent : root.kind === "danger" ? Theme.danger : root.kind === "selected" ? Theme.cardPress : root.kind === "quiet" ? Theme.fill : "transparent"
-    readonly property color ink: root.kind === "solid" ? Theme.inkAccent : root.kind === "danger" ? "#ffffff" : Theme.ink
+    readonly property color base: root.kind === "solid" ? Theme.solid : root.kind === "danger" ? Theme.danger : root.kind === "selected" ? (Theme.material ? Theme.cardPress : Theme.plate) : root.kind === "quiet" && !Theme.boxed ? Theme.fill : "transparent"
+    readonly property color ink: root.kind === "solid" ? Theme.solidInk : root.kind === "selected" && !Theme.material ? Theme.plateInk : root.kind === "danger" ? "#ffffff" : Theme.ink
 
     Rectangle {
         anchors.fill: parent
-        radius: height / 2
+        radius: Theme.pill(height)
         color: root.base
+        border.width: (Theme.waffle || Theme.boxed) && root.kind === "quiet" ? 1 : 0
+        border.color: Theme.rim
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
@@ -48,7 +50,7 @@ Item {
         }
         // The edge of light along the top of a solid pill.
         Rectangle {
-            visible: root.kind === "solid" || root.kind === "danger"
+            visible: (root.kind === "solid" || root.kind === "danger") && (Theme.material || Theme.nihil)
             x: parent.radius * 0.6
             width: parent.width - parent.radius * 1.2
             height: 1

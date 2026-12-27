@@ -44,6 +44,8 @@ Item {
         y: Math.round(root.beside ? root.at.y - height / 2 : root.at.y + height > root.height - Theme.dp(6) ? root.above - height : root.at.y)
         radius: Theme.round(9)
         color: Theme.light ? "#1c1d21" : Theme.mix(Theme.highest, Theme.ink, 0.1)
+        border.width: Theme.boxed ? 1 : 0
+        border.color: Theme.rim
         opacity: shown ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }

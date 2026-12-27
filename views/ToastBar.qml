@@ -35,7 +35,7 @@ Item {
     Rectangle {
         id: face
         anchors.fill: parent
-        radius: height / 2
+        radius: Theme.pill(height)
         color: Theme.light ? "#1d1e22" : Theme.mix(Theme.highest, Theme.ink, 0.1)
         Rectangle { x: parent.radius; width: parent.width - parent.radius * 2; height: 1; color: Qt.rgba(1, 1, 1, 0.08) }
         MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true }
@@ -61,7 +61,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 height: Theme.dp(30)
                 width: actText.implicitWidth + Theme.dp(22)
-                radius: height / 2
+                radius: Theme.pill(height)
                 color: actMouse.pressed ? Qt.rgba(1, 1, 1, 0.22) : actMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.1)
                 Txt { id: actText; anchors.centerIn: parent; text: Toast.action; strong: true; color: "#ffffff" }
                 MouseArea { id: actMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Toast.act() }

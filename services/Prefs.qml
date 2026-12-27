@@ -14,6 +14,7 @@ Singleton {
     readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (root.home + "/.local/state")) + "/inir-files"
 
     readonly property var defaults: ({
+        style: "desktop",       // desktop (the family it wears), material, iris, waffle, nihil, ansi
         scheme: "system",       // system, dark, light
         tint: 0.55,             // how much of the desktop's colour reaches the ground
         density: 1,             // 0.9 compact, 1 regular, 1.1 roomy
@@ -75,6 +76,7 @@ Singleton {
     function initVal(key: string): var { return root.values[key] !== undefined ? root.values[key] : root.defaults[key] }
 
     // Individual reactive properties: Prefs.get(key) subscribes only to root[key], never to all of values.
+    property string style: String(root.initVal("style"))
     property string scheme: String(root.initVal("scheme"))
     property real tint: Number(root.initVal("tint"))
     property real density: Number(root.initVal("density"))

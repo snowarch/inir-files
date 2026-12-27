@@ -8,6 +8,7 @@ Sheet {
     id: root
     cardWidth: Theme.dp(560)
     title: I18n.tr("Settings")
+    property var browser: null
     property bool isDefaultFm: false
     property bool portalEnabled: false
     Component.onCompleted: {
@@ -79,6 +80,19 @@ Sheet {
                 id: list
                 width: parent.width
                 Head { text: I18n.tr("Look") }
+                Setting {
+                    label: I18n.tr("Style")
+                    Pill {
+                        id: styles
+                        readonly property var names: ({ material: "Material", iris: "iRiS", waffle: "Waffle", nihil: "NiHiL", ansi: "ANSi" })
+                        dropdown: true
+                        text: Prefs.style === "desktop" ? I18n.tr("Like the desktop (%1)", styles.names[Theme.worn]) : styles.names[Prefs.style] ?? ""
+                        onClicked: root.browser.menus.openAt([
+                            { text: I18n.tr("Like the desktop (%1)", styles.names[Theme.worn]), checked: Prefs.style === "desktop", run: () => Prefs.set("style", "desktop") },
+                            { separator: true }
+                        ].concat(Theme.families.map(f => ({ text: styles.names[f], checked: Prefs.style === f, run: () => Prefs.set("style", f) }))), styles, true)
+                    }
+                }
                 Setting {
                     label: I18n.tr("Light or dark")
                     Choice {

@@ -7,6 +7,6 @@ Rectangle {
     property bool pressed: false
     property bool on: false
     radius: Theme.radius
-    color: on ? Theme.accentPlate : pressed ? Theme.fillPress : hovered ? Theme.fillHover : "transparent"
+    color: on ? Theme.plate : pressed ? Theme.fillPress : hovered ? Theme.fillHover : "transparent"
     Behavior on color { ColorAnimation { duration: Theme.hoverMs; easing.type: Easing.OutCubic } }
 }

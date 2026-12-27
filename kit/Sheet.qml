@@ -93,8 +93,10 @@ FocusScope {
         anchors.centerIn: parent
         width: Math.min(root.cardWidth, root.width - Theme.dp(40))
         height: Math.min(content.implicitHeight + Theme.dp(44), root.height - Theme.dp(40))
-        radius: Theme.corner
-        color: Theme.light ? "#ffffff" : Theme.mix(Theme.surface, Theme.high, 0.9)
+        radius: Theme.boxed ? Theme.boxRadius : Theme.corner
+        color: Theme.material ? Theme.light ? "#ffffff" : Theme.mix(Theme.surface, Theme.high, 0.9) : Theme.raised
+        border.width: Theme.rim.a > 0 ? 1 : 0
+        border.color: Theme.rim
         scale: 0.96 + 0.04 * root.opacity
         clip: true
         Rectangle { x: parent.radius; width: parent.width - parent.radius * 2; y: 1; height: 1; color: Theme.edge }

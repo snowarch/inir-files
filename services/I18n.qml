@@ -89,6 +89,7 @@ Singleton {
     // Untyped on purpose: a typed function drops the arguments its signature does not name.
     function tr(text, ...args) {
         let out = typeof root.catalog?.[text] === "string" && root.catalog[text].length ? root.catalog[text] : text
+        out = Theme.say(out)
         // Substitute once: %1 must not match %10, and inserted filenames can contain %2.
         return out.replace(/%([1-9]\d*)/g, (token, index) =>
             Number(index) <= args.length ? String(args[Number(index) - 1]) : token)

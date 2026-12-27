@@ -220,10 +220,10 @@ Sheet {
                 readonly property string iconUrl: modelData.icon ? (modelData.icon.startsWith("/") ? Fmt.url(modelData.icon) : Quickshell.iconPath(modelData.icon, true)) : ""
                 width: parent.width
                 height: Theme.dp(40)
-                Rectangle { anchors.fill: parent; radius: Theme.radius; color: appRow.on ? Theme.accentPlate : appMouse.containsMouse ? Theme.fill : "transparent" }
+                Rectangle { anchors.fill: parent; radius: Theme.radius; color: appRow.on ? Theme.plate : appMouse.containsMouse ? Theme.fill : "transparent" }
                 Image { id: appIcon; x: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; width: Theme.dp(24); height: width; sourceSize: Qt.size(width * 2, height * 2); source: appRow.iconUrl; visible: status === Image.Ready }
                 Glyph { anchors.centerIn: appIcon; visible: !appIcon.visible; name: "apps"; size: Theme.dp(20); color: Theme.ink3 }
-                Txt { anchors.left: appIcon.right; anchors.leftMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; text: appRow.modelData.name; strong: appRow.on; color: appRow.on ? Theme.accentInk : Theme.ink }
+                Txt { anchors.left: appIcon.right; anchors.leftMargin: Theme.dp(10); anchors.verticalCenter: parent.verticalCenter; text: appRow.modelData.name; strong: appRow.on; color: appRow.on ? Theme.plateInk : Theme.ink }
                 Glyph { visible: appRow.on; anchors.right: parent.right; anchors.rightMargin: Theme.dp(12); anchors.verticalCenter: parent.verticalCenter; name: "check"; size: Theme.dp(18); color: Theme.accentInk }
                 MouseArea {
                     id: appMouse

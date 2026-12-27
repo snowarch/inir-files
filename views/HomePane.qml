@@ -107,7 +107,7 @@ Item {
             out.push({
                 path: n.path, name: Fmt.share(n),
                 glyph: n.kind === "phone" ? "smartphone" : n.fstype === "sftp" || n.fstype === "fuse.sshfs" ? "dns" : "lan",
-                kind: "share", device: "", drive: "", mounted: true, removable: true, root: false,
+                kind: "share", device: "", drive: "", mounted: n.mounted !== false, fixed: n.fixed === true, removable: true, root: false,
                 fstype: n.fstype ?? "", server: n.kind !== "phone",
                 meter: n.size > 0 ? 1 - n.free / n.size : -1,
                 detail: n.size > 0 ? I18n.tr("%1 free of %2", Fmt.size(n.free), Fmt.size(n.size)) : (n.fstype ?? "")
@@ -124,8 +124,8 @@ Item {
     }
 
     function openDrive(d: var, newTab: bool): void {
-        if (d.kind === "device" && !d.mounted) {
-            Core.call("mount", { device: d.device }, r => {
+        if (!d.mounted) {
+            Core.call("mount", { device: d.device, path: d.path }, r => {
                 if (!r.ok) { Toast.fail(I18n.tr("Could not mount: %1", r.error)); return }
                 Core.refreshPlaces()
                 if (r.path) newTab ? root.browser.newTab(r.path) : root.folder.go(r.path)
@@ -316,6 +316,124 @@ Item {
                 }
             }
 
+            // ---- recent files (clean borderless list, hidden completely when empty)
+            Column {
+                width: col.width
+                spacing: Theme.dp(8)
+                visible: root.sections.recent && root.recents.length > 0
+
+                Item {
+                    width: parent.width
+                    height: recentCap.implicitHeight
+                    Caption { id: recentCap; anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Recent") }
+                    Txt {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: I18n.tr("See all")
+                        size: Theme.small
+                        color: allHit.containsMouse ? Theme.ink : Theme.ink3
+                        MouseArea {
+                            id: allHit
+                            anchors.fill: parent
+                            anchors.margins: -Theme.dp(4)
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.folder.go("recent:")
+                        }
+                    }
+                }
+
+                Column {
+                    width: parent.width
+                    spacing: Theme.dp(2)
+
+                    Repeater {
+                        model: root.recents
+                        delegate: Rectangle {
+                            id: rRow
+                            required property var modelData
+                            required property int index
+                            width: parent.width
+                            height: Theme.dp(44)
+                            radius: Theme.round(10)
+                            color: rHit.pressed ? Theme.fillPress : rHover.hovered ? Theme.fill : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                            HoverHandler { id: rHover }
+
+                            FileIcon {
+                                id: rIcon
+                                x: Theme.dp(10)
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: Theme.dp(26)
+                                entry: rRow.modelData
+                            }
+                            Txt {
+                                id: rName
+                                anchors.left: rIcon.right
+                                anchors.leftMargin: Theme.dp(10)
+                                anchors.right: rMeta.left
+                                anchors.rightMargin: Theme.dp(12)
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: rRow.modelData.name
+                                size: Theme.row
+                                color: Theme.ink
+                                elide: Text.ElideMiddle
+                            }
+                            Txt {
+                                id: rMeta
+                                anchors.right: showFolderAct.visible ? showFolderAct.left : parent.right
+                                anchors.rightMargin: Theme.dp(10)
+                                anchors.verticalCenter: parent.verticalCenter
+                                readonly property string where: Fmt.pretty(Fmt.parent(rRow.modelData.path))
+                                readonly property string when: Fmt.when(rRow.modelData.mtime)
+                                text: col.width >= Theme.dp(540) && when.length > 0 ? where + " · " + when : when || where
+                                size: Theme.small
+                                color: Theme.ink3
+                                elide: Text.ElideMiddle
+                                width: Math.min(implicitWidth, col.width * 0.42)
+                                horizontalAlignment: Text.AlignRight
+                            }
+                            MouseArea {
+                                id: rHit
+                                anchors.fill: parent
+                                anchors.rightMargin: showFolderAct.visible ? Theme.dp(38) : 0
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                                onClicked: mouse => {
+                                    root.pane.activate()
+                                    if (mouse.button === Qt.RightButton) {
+                                        root.folder.only(rRow.index)
+                                        const at = rHit.mapToItem(root.browser.stage, mouse.x, mouse.y)
+                                        root.browser.actions.itemMenu(root.pane, at.x, at.y)
+                                    } else if (mouse.button === Qt.MiddleButton) {
+                                        if (rRow.modelData.dir) root.browser.newTab(rRow.modelData.path)
+                                        else root.browser.newTab(Fmt.parent(rRow.modelData.path), [rRow.modelData.path])
+                                    } else {
+                                        root.browser.actions.open(root.pane, [rRow.modelData])
+                                    }
+                                }
+                            }
+                            Act {
+                                id: showFolderAct
+                                visible: rHover.hovered
+                                anchors.right: parent.right
+                                anchors.rightMargin: Theme.dp(6)
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: Theme.dp(28)
+                                glyphSize: Theme.dp(17)
+                                glyph: "folder_open"
+                                tip: I18n.tr("Show in folder")
+                                onClicked: {
+                                    root.folder.focusPath = rRow.modelData.path
+                                    root.folder.go(Fmt.parent(rRow.modelData.path))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // ---- storage & network mounts (real system utility)
             Column {
                 width: col.width
@@ -429,7 +547,7 @@ Item {
                             }
                             Act {
                                 id: dEject
-                                visible: (dCard.it.kind === "device" && dCard.it.mounted && !dCard.it.root && dCard.it.removable) || dCard.it.kind === "share"
+                                visible: (dCard.it.kind === "device" && dCard.it.mounted && !dCard.it.root && dCard.it.removable) || dCard.it.kind === "share" && !dCard.it.fixed
                                 anchors.right: parent.right
                                 anchors.rightMargin: Theme.dp(8)
                                 anchors.verticalCenter: parent.verticalCenter
@@ -438,124 +556,6 @@ Item {
                                 glyph: "eject"
                                 tip: dCard.it.server ? I18n.tr("Disconnect") : I18n.tr("Put away")
                                 onClicked: root.ejectDrive(dCard.it)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ---- recent files (clean borderless list, hidden completely when empty)
-            Column {
-                width: col.width
-                spacing: Theme.dp(8)
-                visible: root.sections.recent && root.recents.length > 0
-
-                Item {
-                    width: parent.width
-                    height: recentCap.implicitHeight
-                    Caption { id: recentCap; anchors.verticalCenter: parent.verticalCenter; text: I18n.tr("Recent") }
-                    Txt {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("See all")
-                        size: Theme.small
-                        color: allHit.containsMouse ? Theme.ink : Theme.ink3
-                        MouseArea {
-                            id: allHit
-                            anchors.fill: parent
-                            anchors.margins: -Theme.dp(4)
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.folder.go("recent:")
-                        }
-                    }
-                }
-
-                Column {
-                    width: parent.width
-                    spacing: Theme.dp(2)
-
-                    Repeater {
-                        model: root.recents
-                        delegate: Rectangle {
-                            id: rRow
-                            required property var modelData
-                            required property int index
-                            width: parent.width
-                            height: Theme.dp(44)
-                            radius: Theme.round(10)
-                            color: rHit.pressed ? Theme.fillPress : rHover.hovered ? Theme.fill : "transparent"
-                            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                            HoverHandler { id: rHover }
-
-                            FileIcon {
-                                id: rIcon
-                                x: Theme.dp(10)
-                                anchors.verticalCenter: parent.verticalCenter
-                                size: Theme.dp(26)
-                                entry: rRow.modelData
-                            }
-                            Txt {
-                                id: rName
-                                anchors.left: rIcon.right
-                                anchors.leftMargin: Theme.dp(10)
-                                anchors.right: rMeta.left
-                                anchors.rightMargin: Theme.dp(12)
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: rRow.modelData.name
-                                size: Theme.row
-                                color: Theme.ink
-                                elide: Text.ElideMiddle
-                            }
-                            Txt {
-                                id: rMeta
-                                anchors.right: showFolderAct.visible ? showFolderAct.left : parent.right
-                                anchors.rightMargin: Theme.dp(10)
-                                anchors.verticalCenter: parent.verticalCenter
-                                readonly property string where: Fmt.pretty(Fmt.parent(rRow.modelData.path))
-                                readonly property string when: Fmt.when(rRow.modelData.mtime)
-                                text: col.width >= Theme.dp(540) && when.length > 0 ? where + " · " + when : when || where
-                                size: Theme.small
-                                color: Theme.ink3
-                                elide: Text.ElideMiddle
-                                width: Math.min(implicitWidth, col.width * 0.42)
-                                horizontalAlignment: Text.AlignRight
-                            }
-                            MouseArea {
-                                id: rHit
-                                anchors.fill: parent
-                                anchors.rightMargin: showFolderAct.visible ? Theme.dp(38) : 0
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                                onClicked: mouse => {
-                                    root.pane.activate()
-                                    if (mouse.button === Qt.RightButton) {
-                                        root.folder.only(rRow.index)
-                                        const at = rHit.mapToItem(root.browser.stage, mouse.x, mouse.y)
-                                        root.browser.actions.itemMenu(root.pane, at.x, at.y)
-                                    } else if (mouse.button === Qt.MiddleButton) {
-                                        if (rRow.modelData.dir) root.browser.newTab(rRow.modelData.path)
-                                        else root.browser.newTab(Fmt.parent(rRow.modelData.path), [rRow.modelData.path])
-                                    } else {
-                                        root.browser.actions.open(root.pane, [rRow.modelData])
-                                    }
-                                }
-                            }
-                            Act {
-                                id: showFolderAct
-                                visible: rHover.hovered
-                                anchors.right: parent.right
-                                anchors.rightMargin: Theme.dp(6)
-                                anchors.verticalCenter: parent.verticalCenter
-                                size: Theme.dp(28)
-                                glyphSize: Theme.dp(17)
-                                glyph: "folder_open"
-                                tip: I18n.tr("Show in folder")
-                                onClicked: {
-                                    root.folder.focusPath = rRow.modelData.path
-                                    root.folder.go(Fmt.parent(rRow.modelData.path))
-                                }
                             }
                         }
                     }

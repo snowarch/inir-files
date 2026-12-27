@@ -7,8 +7,8 @@ Singleton {
     id: root
 
     readonly property var loc: Qt.locale()
-    // The locale's long date without the weekday: "November 23, 2026", "23 de noviembre de 2026".
-    readonly property string longDate: root.loc.dateFormat(Locale.LongFormat).replace(/d{4}[,.]?\s*/, "").trim()
+    // The locale's long date without the weekday and with its month cut short: "Nov 23, 2026", "23 de nov de 2026".
+    readonly property string longDate: root.loc.dateFormat(Locale.LongFormat).replace(/d{4}[,.]?\s*/, "").replace("MMMM", "MMM").trim()
 
     function num(value: real, decimals: int): string { return Number(value).toLocaleString(root.loc, "f", decimals) }
 

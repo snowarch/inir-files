@@ -11,7 +11,7 @@ Text {
     renderType: Text.NativeRendering
     font.hintingPreference: Font.PreferDefaultHinting
     font.pixelSize: Math.round(size)
-    font.weight: strong ? Font.DemiBold : Font.Normal
+    font.weight: strong ? Theme.bold : Font.Normal
     elide: Text.ElideRight
     verticalAlignment: Text.AlignVCenter
     textFormat: Text.PlainText

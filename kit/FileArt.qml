@@ -31,7 +31,7 @@ Item {
     // Only the face that shows is made: a grid of hundreds builds one each, not three.
     Loader {
         anchors.fill: parent
-        sourceComponent: root.tiny ? tinyArt : root.folder ? folderArt : pageArt
+        sourceComponent: root.tiny ? tinyArt : Theme.ansi ? cellArt : root.folder ? folderArt : pageArt
     }
 
     // ---- small: the glyph alone
@@ -40,8 +40,41 @@ Item {
         size: root.size
         name: root.folder ? (root.roleGlyphs[root.role] && root.role !== "trash" ? "folder_special" : "folder") : (root.kindGlyphs[root.kind] ?? "draft")
         fill: 1
-        color: root.folder ? Theme.folderFront : root.kindTint
+        color: root.folder ? (Theme.nihil ? Theme.ink2 : Theme.folderFront) : root.kindTint
     } } }
+
+    // ---- ANSi's: a folder and a page out of square cells, sixteen to a side
+    Component { id: cellArt; Item {
+        id: cells
+        readonly property int u: Math.max(1, Math.floor(root.size / 16))
+        readonly property var back: root.folder ? ["2,3,5,1", "2,4,12,1", "2,5,1,8"] : ["4,1,6,1", "4,2,1,13", "11,5,1,10", "5,14,6,1", "10,2,1,1", "11,3,1,2", "9,2,1,3", "10,4,1,1"]
+        readonly property var front: root.folder ? ["2,6,12,7"] : []
+        width: cells.u * 16
+        height: width
+        anchors.centerIn: parent
+        Repeater {
+            model: cells.back.concat(cells.front)
+            Rectangle {
+                required property string modelData
+                required property int index
+                readonly property var at: modelData.split(",").map(Number)
+                x: at[0] * cells.u; y: at[1] * cells.u
+                width: at[2] * cells.u; height: at[3] * cells.u
+                color: root.folder ? (index < cells.back.length ? Theme.folderBack : Theme.folderFront) : root.kindTint
+            }
+        }
+        Txt {
+            visible: text.length > 0 && root.size >= 40
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenterOffset: root.folder ? 0 : -cells.u * 0.5
+            y: Math.round(cells.u * (root.folder ? 9.5 : 9.5) - height / 2)
+            text: root.folder ? (root.roleGlyphs[root.role] ? mark.text : "") : root.ext.slice(0, 4)
+            strong: true
+            color: root.folder ? Theme.inkAccent : root.kindTint
+            size: Math.max(9, Math.min(Theme.body * 2, Math.round(cells.u * (root.folder ? 5 : 3))))
+        }
+        Glyph { id: mark; visible: false; name: root.roleGlyphs[root.role] ?? "" }
+    } }
 
     // ---- a folder
     Component { id: folderArt; Item {

@@ -212,7 +212,7 @@ Item {
                 anchors.bottomMargin: Theme.dp(8)
                 height: Theme.dp(32)
                 width: pager.width + Theme.dp(8)
-                radius: height / 2
+                radius: Theme.pill(height)
                 color: Qt.rgba(0.05, 0.05, 0.07, 0.72)
                 Row {
                     id: pager

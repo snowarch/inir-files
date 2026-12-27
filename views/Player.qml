@@ -55,7 +55,7 @@ Item {
         anchors.bottomMargin: root.video ? Theme.dp(12) : 0
         width: root.video ? Math.min(parent.width - Theme.dp(24), Theme.dp(620)) : parent.width
         height: root.barHeight
-        radius: height / 2
+        radius: Theme.pill(height)
         color: root.video ? Qt.rgba(0.05, 0.05, 0.07, 0.72) : Theme.fill
         opacity: !root.video || !root.playing || root.awake || barHover.hovered ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
@@ -91,14 +91,14 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             height: Theme.dp(20)
             readonly property real frac: player.duration > 0 ? player.position / player.duration : 0
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: Theme.dp(4); radius: height / 2; color: root.video ? Qt.rgba(1, 1, 1, 0.22) : Theme.fillPress }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * track.frac; height: Theme.dp(4); radius: height / 2; color: root.video ? "#ffffff" : Theme.accent }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: Theme.dp(4); radius: Theme.pill(height); color: root.video ? Qt.rgba(1, 1, 1, 0.22) : Theme.fillPress }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * track.frac; height: Theme.dp(4); radius: Theme.pill(height); color: root.video ? "#ffffff" : Theme.accent }
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 x: parent.width * track.frac - width / 2
                 width: seek.containsMouse || seek.pressed ? Theme.dp(12) : 0
                 height: width
-                radius: width / 2
+                radius: Theme.ansi ? 0 : width / 2
                 color: root.video ? "#ffffff" : Theme.accent
                 Behavior on width { NumberAnimation { duration: Theme.fast } }
             }

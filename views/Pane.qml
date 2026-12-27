@@ -11,7 +11,6 @@ FocusScope {
     required property var page
     property alias folder: folder
     readonly property bool active: root.browser.activePane === root
-    onActiveChanged: if (!root.active && folder.searching) folder.pauseSearch()
     property string viewMode: Prefs.get("view")
     property string searchViewMode: "list"
     readonly property string displayMode: folder.mode === "search" ? root.searchViewMode : root.viewMode
@@ -87,7 +86,6 @@ FocusScope {
             root.viewAwake = true
         } else {
             if (root.view && root.shownPlace.length > 0) root.memo[root.shownPlace] = root.view.contentY
-            if (folder.searching) folder.pauseSearch()
             sleepView.restart()
         }
     }
@@ -141,7 +139,7 @@ FocusScope {
                 const v = root.view
                 if (!v) return
                 if (idx >= 0 && loader.item) loader.item.reveal(idx)
-                else if (y !== undefined) v.contentY = Math.min(y, Math.max(v.originY - v.topMargin, v.contentHeight - v.height + v.originY + v.bottomMargin))
+                else if (y !== undefined) v.contentY = Math.max(v.originY - v.topMargin, Math.min(y, v.contentHeight - v.height + v.originY + v.bottomMargin))
                 else if (v.positionViewAtBeginning) v.positionViewAtBeginning()
                 else v.contentY = v.originY
             })
@@ -352,7 +350,7 @@ FocusScope {
         id: loader
         anchors.fill: parent
         focus: true
-        active: root.viewAwake && !folder.searchTransition
+        active: root.viewAwake
         sourceComponent: folder.mode === "start" ? homeView : root.displayMode === "list" ? listView : root.displayMode === "columns" ? columnsView : root.displayMode === "gallery" ? galleryView : gridView
         onLoaded: {
             const place = folder.place
@@ -362,7 +360,7 @@ FocusScope {
                 if (!root || folder.place !== place) return
                 const v = root.view
                 if (!v) return
-                if (y !== undefined) v.contentY = Math.min(y, Math.max(v.originY - v.topMargin, v.contentHeight - v.height + v.originY + v.bottomMargin))
+                if (y !== undefined) v.contentY = Math.max(v.originY - v.topMargin, Math.min(y, v.contentHeight - v.height + v.originY + v.bottomMargin))
                 else if (idx >= 0 && loader.item) loader.item.reveal(idx)
             })
         }
@@ -393,9 +391,10 @@ FocusScope {
         const f = folder
         if (f.mode === "start") return ""
         if (f.error.length > 0) return "error"
-        if (f.loading || f.model.count > 0) return ""
+        if (f.model.count > 0) return ""
+        if (f.loading) return f.slow ? "loading" : ""
         if (f.mode !== "search" && f.filterText.trim().length > 0) return "infilter"
-        if (f.mode === "search") return !f.query ? "searchready" : f.searching ? "searching" : f.searchError ? "searcherror" : f.searchStopped ? "stopped" : f.searchSkipped ? "partial" : f.hasSearchFilters || f.found.length > 0 ? "filtered" : f.query.length > 0 ? "nothing" : ""
+        if (f.mode === "search") return !f.asked ? "searchready" : f.searching ? "searching" : f.searchError ? "searcherror" : f.searchStopped ? "stopped" : f.searchSkipped ? "partial" : f.hasSearchFilters ? "filtered" : "nothing"
         return f.mode
     }
     Item {
@@ -416,14 +415,14 @@ FocusScope {
                 color: Theme.fill
                 Glyph {
                     anchors.centerIn: parent
-                    visible: root.blank !== "searching"
+                    visible: root.blank !== "searching" && root.blank !== "loading"
                     name: ({ error: folder.error === "denied" ? "lock" : "error", searching: "search", searchready: "search", searcherror: "error", partial: "error", stopped: "search_off", nothing: "search_off", filtered: "filter_alt_off", infilter: "filter_list_off", trash: "delete", recent: "schedule", folder: "folder_open" })[root.blank] ?? "folder_open"
                     size: Theme.dp(34)
                     color: Theme.ink3
                 }
                 Ring {
                     anchors.centerIn: parent
-                    visible: root.blank === "searching"
+                    visible: root.blank === "searching" || root.blank === "loading"
                     width: Theme.dp(34)
                     height: width
                     value: -1
@@ -439,6 +438,7 @@ FocusScope {
                 text: {
                     switch (root.blank) {
                     case "error": return folder.error === "denied" ? I18n.tr("No permission to open this folder") : folder.error === "missing" ? I18n.tr("This folder no longer exists") : I18n.tr("This place could not be read")
+                    case "loading": return I18n.tr("Reading this folder…")
                     case "searchready": return I18n.tr("Find files")
                     case "searching": return I18n.tr("Searching")
                     case "searcherror": return I18n.tr("Search could not finish")
@@ -461,6 +461,7 @@ FocusScope {
                 text: {
                     switch (root.blank) {
                     case "error": return folder.error === "denied" || folder.error === "missing" ? Fmt.pretty(folder.path) : Errors.text(folder.error)
+                    case "loading": return Fmt.pretty(folder.path)
                     case "searchready": return I18n.tr("Type a name or text to start searching.")
                     case "searching": return folder.content ? I18n.tr("Looking for matching text…") : I18n.tr("%1 items checked", Fmt.num(folder.scanned, 0))
                     case "searcherror": return Errors.text(folder.searchError)
@@ -541,6 +542,18 @@ FocusScope {
                     onClicked: root.browser.actions.openAsAdmin(root, folder.path)
                 }
                 Pill {
+                    visible: root.blank === "error" && folder.error !== "missing"
+                    text: I18n.tr("Try again")
+                    glyph: "refresh"
+                    onClicked: folder.reload()
+                }
+                Pill {
+                    visible: root.blank === "loading" && folder.back.length > 0
+                    text: I18n.tr("Back")
+                    glyph: "arrow_back"
+                    onClicked: folder.goBack()
+                }
+                Pill {
                     visible: root.blank === "error" && folder.error === "missing"
                     text: I18n.tr("Go up")
                     glyph: "arrow_upward"
@@ -578,7 +591,7 @@ FocusScope {
             Rectangle {
                 id: fPlate
                 anchors.fill: parent
-                radius: height / 2
+                radius: Theme.pill(height)
                 color: Theme.raised
                 border.width: 1
                 border.color: Theme.line

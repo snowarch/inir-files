@@ -8,12 +8,12 @@ Item {
     implicitHeight: Theme.dp(4)
     Rectangle {
         anchors.fill: parent
-        radius: height / 2
+        radius: Theme.pill(height)
         color: Theme.fillPress
     }
     Rectangle {
         height: parent.height
-        radius: height / 2
+        radius: Theme.pill(height)
         width: Math.max(height, parent.width * Math.max(0, Math.min(1, root.value)))
         color: root.value > 0.9 ? Theme.danger : Theme.accent
         Behavior on width { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }

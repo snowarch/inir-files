@@ -6,17 +6,20 @@ Item {
     id: root
     required property var browser
     readonly property bool shown: Prefs.get("aside") === true && root.browser.asideRoom
+        // The start page tells about the whole computer itself.
+        && root.browser.activePane?.folder.mode !== "start"
     property real open: Prefs.recall("asideWidth", Theme.dp(300))
-    readonly property real maxWidth: Math.max(Theme.dp(220), Math.min(Theme.dp(560), root.browser.stage.width - (root.browser.railDocked ? root.browser.railWidth : 0) - Theme.dp(root.browser.searchingHere ? 620 : 380)))
+    readonly property real maxWidth: Math.max(Theme.dp(220), Math.min(Theme.dp(560), root.browser.stage.width - (root.browser.railDocked ? root.browser.railWidth : 0) - Theme.dp(root.browser.searchingHere ? 620 : 440)))
     readonly property real effectiveWidth: Math.max(Theme.dp(220), Math.min(root.open, root.maxWidth))
     width: root.shown ? root.effectiveWidth : 0
     clip: true
     Behavior on width { enabled: !edge.pressed; NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
 
     Loader {
-        x: 0
+        // Inside ANSi's drawn line, which its text never crosses.
+        y: Theme.boxed ? Theme.dp(20) : 0
         width: root.effectiveWidth
-        height: parent.height
+        height: parent.height - y - (Theme.boxed ? Theme.dp(11) : 0)
         active: root.shown || root.width > 0
         sourceComponent: Preview { browser: root.browser }
     }

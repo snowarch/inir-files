@@ -11,7 +11,7 @@ Item {
     property bool on: false
     property real size: Theme.dp(32)
     property real glyphSize: Theme.dp(19)
-    property color tint: root.on ? Theme.accentInk : Theme.ink2
+    property color tint: root.on ? Theme.plateInk : Theme.ink2
     property bool round: false
     property bool keyboard: false
     property bool pointerMoved: false
@@ -32,7 +32,7 @@ Item {
 
     Hover {
         anchors.fill: parent
-        radius: root.round ? width / 2 : Theme.radius
+        radius: root.round ? Theme.pill(height) : Theme.radius
         hovered: root.hovered || root.keyboard && root.activeFocus
         pressed: mouse.pressed
         on: root.on
