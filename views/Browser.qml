@@ -21,8 +21,8 @@ FloatingWindow {
     signal closeRequested()
 
     title: root.chooser
-        ? (root.chooser.title || (root.chooser.kind === "save" ? I18n.tr("Save file") : root.chooser.directory ? I18n.tr("Select folder") : I18n.tr("Open file")))
-        : (root.currentPage ? root.currentPage.title + " — " : "") + I18n.tr("Files")
+        ? (root.chooser.title || (root.chooser.kind === "save" ? I18n.plain("Save file") : root.chooser.directory ? I18n.plain("Select folder") : I18n.plain("Open file")))
+        : (root.currentPage ? root.currentPage.title + " — " : "") + I18n.plain("Files")
     color: Theme.rail
     // The size is the window's own, never the density's: it opens as it was last left, and only the person or the
     // compositor changes it.
@@ -74,7 +74,7 @@ FloatingWindow {
     readonly property bool railDocked: !root.narrow && Prefs.get("rail") === true
     property bool railOpen: false
     property real railWidth: Math.max(Theme.dp(170), Math.min(Theme.dp(340), Number(Prefs.recall("railWidth", Theme.dp(228))) || Theme.dp(228)))
-    readonly property bool asideRoom: stageItem.width - (root.railDocked ? root.railWidth : 0) - Theme.dp(root.searchingHere ? 300 : 240) >= Theme.dp(root.searchingHere ? 620 : 440)
+    readonly property bool asideRoom: stageItem.width - (root.railDocked ? root.railWidth : 0) - Theme.dp(root.searchingHere ? 300 : 240) >= Theme.dp(root.searchingHere ? 620 : 420)
     onNarrowChanged: root.railOpen = false
     function toggleRail(): void {
         if (root.narrow) root.railOpen = !root.railOpen

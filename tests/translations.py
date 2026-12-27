@@ -11,7 +11,7 @@ for directory in ("views", "services", "kit"):
 for path in paths:
     source = path.read_text()
     keys.update(json.loads('"' + value + '"') for value in
-                re.findall(r'I18n\.tr\("([^"\\]*(?:\\.[^"\\]*)*)"', source))
+                re.findall(r'I18n\.(?:tr|plain)\("([^"\\]*(?:\\.[^"\\]*)*)"', source))
     for one, many in re.findall(r'I18n\.n\("([^"]+)",\s*"([^"]+)"', source):
         keys.update((one, many))
 

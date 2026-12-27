@@ -87,9 +87,11 @@ Singleton {
     }
 
     // Untyped on purpose: a typed function drops the arguments its signature does not name.
-    function tr(text, ...args) {
-        let out = typeof root.catalog?.[text] === "string" && root.catalog[text].length ? root.catalog[text] : text
-        out = Theme.say(out)
+    function tr(text, ...args) { return root.fill(Theme.say(root.plain(text)), args) }
+    // The translation as written, for what leaves the window: its title, which the compositor's rules read, and the
+    // names of new files. The family worn never changes those.
+    function plain(text: string): string { return typeof root.catalog?.[text] === "string" && root.catalog[text].length ? root.catalog[text] : text }
+    function fill(out: string, args: var): string {
         // Substitute once: %1 must not match %10, and inserted filenames can contain %2.
         return out.replace(/%([1-9]\d*)/g, (token, index) =>
             Number(index) <= args.length ? String(args[Number(index) - 1]) : token)

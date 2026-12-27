@@ -672,7 +672,7 @@ fn contents(ctx: &Ctx, ask: &Asked, query: &Query, root: &Path, stop: Arc<Atomic
     let words = if query.glob.is_some() { vec![query.whole.clone()] } else { query.want.clone() };
     let Some(longest) = words.iter().max_by_key(|w| w.chars().count()) else { return failed(ctx, ask.token, "norg") };
     let mut cmd = Command::new("rg");
-    cmd.args(["--no-config", "--no-ignore", "--json", "--max-count", "1", "--ignore-case", "--max-filesize", "50M", "--max-columns", "300", "--threads", "4"]);
+    cmd.args(["--no-config", "--no-ignore", "--json", "--max-count", "1", "--ignore-case", "--max-filesize", "50M", "--max-columns", "300"]);
     if let Ok(own) = std::env::current_exe() {
         cmd.env("INIR_FILES_TEXT", "1").arg("--pre").arg(own).args(["--pre-glob", PAPERS]);
     }

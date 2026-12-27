@@ -317,7 +317,7 @@ Item {
         }
         Act {
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.browser.asideRoom && root.folder?.mode !== "start" && (!root.searchOpen || root.width >= Theme.dp(620))
+            visible: root.browser.asideRoom && (!root.searchOpen || root.width >= Theme.dp(620))
             glyph: "view_sidebar"
             tip: I18n.tr("Preview")
             keys: "Ctrl+I"

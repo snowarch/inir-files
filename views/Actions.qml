@@ -107,7 +107,7 @@ Item {
             }
             const mime = r.image ?? (r.text ? (r.types.find(t => t.startsWith("text/plain")) ?? "UTF8_STRING") : "")
             if (!mime) return root.fail("empty")
-            Core.call("clip_save", { dir: dest, mime: mime, name: r.image ? I18n.tr("Pasted image") : I18n.tr("Pasted text") }, s => {
+            Core.call("clip_save", { dir: dest, mime: mime, name: r.image ? I18n.plain("Pasted image") : I18n.plain("Pasted text") }, s => {
                 if (!s.ok) return root.fail(s.error)
                 root.created(pane, s.path, false)
             })
@@ -268,14 +268,14 @@ Item {
     function newFolder(pane: var): void {
         const dir = root.here(pane)
         if (dir.length === 0) return
-        Core.call("mkdir", { dir: dir, name: I18n.tr("New folder"), admin: pane.folder.admin }, r => r.ok ? root.created(pane, r.path, true) : root.fail(r.error))
+        Core.call("mkdir", { dir: dir, name: I18n.plain("New folder"), admin: pane.folder.admin }, r => r.ok ? root.created(pane, r.path, true) : root.fail(r.error))
     }
     // What is chosen goes into a folder made for it, which waits for its name.
     function gather(pane: var): void {
         const paths = pane.folder.chosenPaths()
         const dir = root.here(pane)
         if (dir.length === 0 || paths.length === 0) return
-        Core.call("mkdir", { dir: dir, name: I18n.tr("New folder"), admin: pane.folder.admin }, r => {
+        Core.call("mkdir", { dir: dir, name: I18n.plain("New folder"), admin: pane.folder.admin }, r => {
             if (!r.ok) return root.fail(r.error)
             root.created(pane, r.path, true)
             root.job("move", { paths: paths, dest: r.path }, "")
@@ -284,7 +284,7 @@ Item {
     function newFile(pane: var, template: string): void {
         const dir = root.here(pane)
         if (dir.length === 0) return
-        const args = template.length > 0 ? { dir: dir, template: template, admin: pane.folder.admin } : { dir: dir, name: I18n.tr("New document"), admin: pane.folder.admin }
+        const args = template.length > 0 ? { dir: dir, template: template, admin: pane.folder.admin } : { dir: dir, name: I18n.plain("New document"), admin: pane.folder.admin }
         Core.call("newfile", args, r => r.ok ? root.created(pane, r.path, true) : root.fail(r.error))
     }
     function rename(pane: var): void {
