@@ -94,9 +94,21 @@ Local development build after v0.2.4, Ryzen 7 5700G, Linux 7.3 x86_64, tmpfs. Th
 - **Zero root GUI:** Authenticates once through your desktop Polkit agent (`pkexec`), runs a strictly scoped elevated file helper over a private pipe, and exits automatically on **Exit** or after 15 minutes idle.
 - **Everywhere you need it:** Appears on permission-denied folders (such as `/root`), folder context menus, the `...` menu, Command Palette, and `admin:///path` in the path bar, with an amber warning banner while active.
 
+### Views
+
+- **Grid, list, columns and gallery** draw from one canvas that only holds what is on screen, so a folder of ten thousand files opens and scrolls like a small one.
+- **Gallery** shows whole pictures in even rows under their months. **Show in groups** (`Ctrl+Shift+G`) does the same for any view, by date, name, kind or size, following the order.
+- **List** opens folders in place with the arrows, lets you choose its columns with a right click on the header (artist, album, length, dimensions, access…) and can show the size of each folder. A folder of music brings its own columns.
+- **Everything inside** (`Ctrl+Shift+E`) reads a folder and all its subfolders as one list, up to 20,000 files.
+
+### Pictures, film and music
+
+- **Quick Look** (`Space`) has a strip with the rest of the folder, zoom with the wheel, `+`, `-` and `0`, a slideshow (`S`) and full screen (`F`). `K` plays or pauses, `J` and `L` move through the film, `M` mutes.
+- **Play here**, in the menu of a song, plays it and the ones after it while you go on through other folders. The bottom bar has the controls.
+
 ### Working with a large folder
 
-**Ctrl+/** filters names in this pane. Type without accents, then use Down or Enter to select the first match or Up for the last. Esc clears the filter and keeps visible selections. Entries hidden by the filter drop out of the selection.
+**Ctrl+/** filters names in this pane. Type without accents, then use Down or Enter to select the first match or Up for the last. The icons beside it leave only pictures, videos, music or documents. Esc clears the filter and keeps visible selections. Entries hidden by the filter drop out of the selection.
 
 **Ctrl+Shift+U** shows allocated file space on the current filesystem. The summary counts all immediate entries measured. The list shows the largest 80 and reports the space used by the rest. Inaccessible entries are flagged. Hard links share one allocation, assigned to the first child in filename order. Removing a link may leave the data on disk.
 
@@ -120,6 +132,7 @@ Use Up/Down to select a result, Enter to open it, Ctrl+Enter to open its folder 
 | `Ctrl+Shift+U` | Multi-core Disk Space Analyzer with drill-down and trash |
 | `Ctrl+1` / `2` / `3` / `4` | Grid, List, Miller Columns, full-bleed Gallery (remembered per folder) |
 | `Space` | Full-window Quick Look (`PageDown`/`PageUp` for PDF pages) |
+| `Ctrl+Shift+G` / `Ctrl+Shift+E` | Show in groups, everything inside |
 | `F3` | Split view (detach either side into a new window from its header) |
 | `Ctrl+T` / `Ctrl+Shift+D` / `Ctrl+Alt+W` | New tab (or click `+` in the top bar), duplicate tab, detach tab to new tiled window |
 | `Ctrl+Shift+PgUp` / `PgDown` | Reorder tabs by keyboard |

@@ -6,6 +6,7 @@ import qs.kit
 Item {
     id: root
     required property var browser
+    property real room: Theme.dp(200)
     readonly property bool shown: Tunes.path.length > 0
     readonly property var fact: { void Core.factRev; return Tunes.entry ? Core.fact(Tunes.entry) : null }
     visible: root.shown
@@ -15,7 +16,7 @@ Item {
     Item {
         id: words
         height: parent.height
-        width: Math.min(song.implicitWidth, Theme.dp(200))
+        width: Math.min(song.implicitWidth, root.room)
         Txt {
             id: song
             width: parent.width

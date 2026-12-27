@@ -277,6 +277,11 @@ pub fn folder_sizes(ctx: &Ctx, token: &str, paths: Vec<PathBuf>, stop: Arc<Atomi
     for path in paths {
         let (mut size, mut stack) = (0u64, vec![path.clone()]);
         let mut seen = std::collections::HashSet::new();
+        // One that cannot be read has no size to tell, which is not the same as empty.
+        if fs::read_dir(&path).is_err() {
+            ctx.out.event("foldersize", json!({"token": token, "path": path.to_string_lossy(), "size": -2}));
+            continue;
+        }
         while let Some(dir) = stack.pop() {
             if stop.load(Ordering::Relaxed) { return; }
             for de in fs::read_dir(&dir).into_iter().flatten().flatten() {

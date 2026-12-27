@@ -34,6 +34,7 @@ Item {
             return (f.searching ? I18n.tr("Searching · ") : "") + found
         }
         if (f.deep) return I18n.tr("Everything inside") + " · " + (f.limited ? I18n.tr("First %1", Fmt.num(count, 0)) : Fmt.items(count))
+        if (count === 0 && f.loading) return ""
         let text = Fmt.items(count)
         if (f.hiddenCount > 0 && !f.showHidden) text += " · " + I18n.n("%1 hidden", "%1 hidden", f.hiddenCount)
         return text
@@ -74,7 +75,9 @@ Item {
             }
         }
         NowPlaying {
+            id: song
             browser: root.browser
+            room: Math.max(Theme.dp(60), Math.min(Theme.dp(200), root.width * 0.24))
             anchors.verticalCenter: parent.verticalCenter
         }
         Jobs {
@@ -82,7 +85,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
         }
         Row {
-            visible: root.folder && root.folder.space.total > 0 && root.folder.mode === "folder"
+            visible: root.folder && root.folder.space.total > 0 && root.folder.mode === "folder" && (!song.shown || root.width > Theme.dp(760))
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.dp(7)
             Meter {

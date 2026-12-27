@@ -52,7 +52,7 @@ Item {
     function value(key: string): string {
         switch (key) {
         case "size":
-            if (root.dir && Prefs.get("folderSizes")) { void Core.factRev; const s = Core.folderSize(root.path); return s >= 0 ? Fmt.size(s) : "…" }
+            if (root.dir && Prefs.get("folderSizes")) { void Core.factRev; const s = Core.folderSize(root.path); return s >= 0 ? Fmt.size(s) : s === -1 ? "…" : "" }
             return root.dir ? (root.items >= 0 ? Fmt.items(root.items) : "") : Fmt.size(root.size)
         case "mtime": return Fmt.when(root.mtime)
         case "kind": return Theme.say(root.comment.length > 0 ? root.comment : root.entry.kind)
@@ -157,7 +157,7 @@ Item {
             Component {
                 id: plainName
                 Txt {
-                    text: root.name
+                    text: root.name.replace(/\n/g, " ")
                     size: root.compact ? Theme.body : Theme.row
                     opacity: root.cut ? 0.6 : 1
                     elide: Text.ElideMiddle

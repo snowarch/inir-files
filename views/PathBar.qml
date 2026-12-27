@@ -61,16 +61,20 @@ Inset {
         const text = Math.min((i === root.crumbs.length - 1 ? fmStrong : fm).advanceWidth(c.name), Theme.dp(220))
         return (i > 0 ? Theme.dp(16) : 0) + Theme.dp(16) + (c.glyph.length > 0 ? Theme.dp(22) : 0) + Math.ceil(text)
     }
-    readonly property int folded: {
+    readonly property int folded: root.fold.steps
+    // Too narrow even so: the first step goes into the "…" as well, instead of being cut.
+    readonly property bool tight: root.fold.tight
+    readonly property var fold: {
         const n = root.crumbs.length
-        if (n < 3) return 0
+        const none = { steps: 0, tight: false }
+        if (n < 3) return none
         const w = root.crumbs.map((c, i) => root.stepWidth(i))
         let total = w.reduce((a, b) => a + b, 0)
-        if (total <= flick.width) return 0
+        if (total <= flick.width) return none
         let k = 0
         total += Theme.dp(48)
         while (k < n - 2 && total > flick.width) { k++; total -= w[k] }
-        return k
+        return { steps: k, tight: total > flick.width }
     }
 
     function edit(): void {
@@ -198,6 +202,7 @@ Inset {
                     }
                     Rectangle {
                         id: plate
+                        visible: crumb.index > 0 || !root.tight
                         property bool dropping: false
                         property bool pointerMoved: false
                         anchors.verticalCenter: parent.verticalCenter
@@ -269,7 +274,7 @@ Inset {
                     }
                     // The folded steps, nearest first.
                     Glyph {
-                        visible: crumb.index === 0 && root.folded > 0
+                        visible: crumb.index === 0 && root.folded > 0 && !root.tight
                         anchors.verticalCenter: parent.verticalCenter
                         name: "chevron_right"
                         size: Theme.dp(16)
@@ -291,7 +296,7 @@ Inset {
                             onExited: morePlate.pointerMoved = false
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: root.browser.menus.openAt(root.crumbs.slice(1, root.folded + 1).reverse().map(c => ({ text: c.name, glyph: "folder", run: () => root.folder.go(c.path) })), morePlate, true)
+                            onClicked: root.browser.menus.openAt(root.crumbs.slice(root.tight ? 0 : 1, root.folded + 1).reverse().map(c => ({ text: c.name, glyph: c.glyph || "folder", run: () => root.folder.go(c.path) })), morePlate, true)
                         }
                     }
                 }

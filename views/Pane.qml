@@ -356,6 +356,7 @@ FocusScope {
     // The drag starts once the move that asked for it has returned, so no delegate is on the stack while it runs.
     function carry(): void { Qt.callLater(() => { if (!carrier.Drag.active && !root.held) carrier.Drag.active = true }) }
 
+    property string loadedMode: ""
     Loader {
         id: loader
         anchors.fill: parent
@@ -366,11 +367,14 @@ FocusScope {
             const place = folder.place
             const y = folder.mode === "search" ? undefined : root.memo[place]
             const idx = folder.current
+            // How far down counts for the view it was in; another view shows what was chosen instead.
+            const same = root.loadedMode === root.displayMode
+            root.loadedMode = root.displayMode
             Qt.callLater(() => {
                 if (!root || folder.place !== place) return
                 const v = root.view
                 if (!v) return
-                if (y !== undefined) v.contentY = Math.max(v.originY - v.topMargin, Math.min(y, v.contentHeight - v.height + v.originY + v.bottomMargin))
+                if (y !== undefined && (same || idx < 0)) v.contentY = Math.max(v.originY - v.topMargin, Math.min(y, v.contentHeight - v.height + v.originY + v.bottomMargin))
                 else if (idx >= 0 && loader.item) loader.item.reveal(idx)
             })
         }

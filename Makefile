@@ -23,6 +23,7 @@ build:
 
 test:
 	python3 tests/translations.py
+	python3 tests/icons.py
 	$(CARGO) test --release --locked --manifest-path core/Cargo.toml
 
 install: build

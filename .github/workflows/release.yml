@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 tests/translations.py
+      - run: python3 tests/icons.py
       - run: cargo test --locked --manifest-path core/Cargo.toml
       - name: package
         run: |

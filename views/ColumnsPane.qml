@@ -199,7 +199,7 @@ Item {
             anchors.right: chevron.left
             anchors.rightMargin: Theme.dp(4)
             anchors.verticalCenter: parent.verticalCenter
-            text: row.entry.name
+            text: row.entry.name.replace(/\n/g, " ")
             size: Theme.row
             elide: Text.ElideMiddle
             color: Theme.ink

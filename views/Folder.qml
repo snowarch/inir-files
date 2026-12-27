@@ -20,7 +20,7 @@ Item {
     property var all: []
     readonly property int count: root.all.length
     // Mostly music: its list shows the songs' own columns.
-    readonly property bool songs: { let n = 0, a = 0; for (const e of root.all) if (!e.dir) { n++; if (e.kind === "audio") a++ } return a > 1 && a / n >= 0.6 }
+    readonly property bool songs: { let n = 0, a = 0; for (const e of root.rawAll) if (!e.dir) { n++; if (e.kind === "audio") a++ } return a > 1 && a / n >= 0.6 }
     property var rawAll: []
     property string filterText: ""
     // Only one kind of thing in the place: image, video, audio, document; "" for all.
@@ -32,7 +32,7 @@ Item {
     onRawAllChanged: root.foldedNames = null
     // Portal FileChooser filter rules: [{ type: 0 (glob) | 1 (mime), pattern: "*.png" }]. Folders always stay visible.
     property var portalFilter: null
-    property var at: ({})
+    readonly property var index: ({ list: null, at: ({}) })
     property bool loading: false
     property string error: ""
     property int hiddenCount: 0
@@ -127,12 +127,21 @@ Item {
         return list ?? []
     }
     function put(list: var): void {
-        const m = {}
-        for (let i = 0; i < list.length; i++) m[list[i].path] = i
-        root.at = m
         root.all = list
     }
-    function indexOf(path: string): int { return root.at[path] ?? -1 }
+    // Where each path is, worked out the first time it is asked: typing in the filter goes through many lists that
+    // nobody asks.
+    function places(): var {
+        const list = root.all, index = root.index
+        if (index.list !== list) {
+            const m = {}
+            for (let i = 0; i < list.length; i++) m[list[i].path] = i
+            index.list = list
+            index.at = m
+        }
+        return index.at
+    }
+    function indexOf(path: string): int { return path.length > 0 ? root.places()[path] ?? -1 : -1 }
 
     function normalize(target: string): string {
         if (!target || target.length === 0) return Core.home
@@ -324,7 +333,7 @@ Item {
         // What was selected and still exists stays selected.
         let n = 0
         for (const p in root.selected) {
-            if (root.at[p] === undefined) delete root.selected[p]
+            if (root.indexOf(p) < 0) delete root.selected[p]
             else n++
         }
         root.selCount = n
@@ -348,7 +357,7 @@ Item {
     function renew(list: var): void {
         for (const e of list) {
             if (!e.dir || e.items >= 0) continue
-            const have = root.all[root.at[e.path] ?? -1]
+            const have = root.all[root.indexOf(e.path)]
             if (have && have.items >= 0) e.items = have.items
         }
         root.put(list)
@@ -377,7 +386,7 @@ Item {
         if (root.loadedPlace !== root.place || root.mode !== "folder") return
         const currentPath = root.all[root.current]?.path ?? "", anchorPath = root.all[root.anchor]?.path ?? ""
         root.put(root.unfolded(root.filterList(root.rawAll, root.filterText)))
-        for (const p in root.selected) if (root.at[p] === undefined) delete root.selected[p]
+        for (const p in root.selected) if (root.indexOf(p) < 0) delete root.selected[p]
         root.selCount = Object.keys(root.selected).length
         root.current = root.indexOf(currentPath)
         root.anchor = root.indexOf(anchorPath)
@@ -501,8 +510,8 @@ Item {
         }
         // The cache belongs to this pane and only lives for the current listing and query.
         if (!root.foldedNames) root.foldedNames = list.map(e => root.foldStr(e.name))
-        const names = root.foldedNames
-        return list.filter((e, i) => root.matchesFilter(names[i], q) && fits(e))
+        const names = root.foldedNames, narrow = kind.length > 0 || pf?.length > 0
+        return list.filter((e, i) => root.matchesFilter(names[i], q) && (!narrow || fits(e)))
     }
     function refreshFilter(): void {
         if (root.loadedPlace !== root.place || root.mode === "search" || root.mode === "start") return
@@ -537,7 +546,7 @@ Item {
         const anchorPath = root.all[root.anchor]?.path ?? ""
         root.put(list)
         const kept = {}
-        for (const p in root.selected) if (root.at[p] !== undefined) kept[p] = true
+        for (const p in root.selected) if (root.indexOf(p) >= 0) kept[p] = true
         root.selected = kept
         root.selCount = Object.keys(kept).length
         root.current = root.indexOf(currentPath)
